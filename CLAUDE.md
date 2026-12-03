@@ -17,6 +17,7 @@
 | `docs/06-submission-and-ai-usage.md` | 제출 요건과 AI 활용 기록 방침 |
 | `docs/07-ai-review-log.md` | AI 결과를 고치거나 버린 기록 |
 | `docs/08-questions-for-practitioners.md` | 현업에게 확인할 질문, 답이 없을 때의 가정, 사용자가 정한 항목 |
+| `docs/09-erd.md` | ERD와 테이블 설계 |
 
 ## 기술 스택
 

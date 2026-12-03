@@ -1,0 +1,219 @@
+# ERD와 테이블 설계
+
+> 상태: 결정 (2026-12-03). 결정 문서([02](./02-spec-ambiguities.md), [03](./03-design-considerations.md))에서 정한 내용을 테이블 구조로 옮긴 문서입니다. 7절의 E-1~E-10은 모두 사용자가 정했습니다. 제출하는 스키마의 원본은 Flyway 마이그레이션 SQL이며, 이 문서는 그 설계 근거입니다.
+
+## 1. 설계 근거
+
+| 결정 | 테이블 설계에 주는 영향 |
+|---|---|
+| S-17: "단일 테이블"은 채널과 상관없이 표준화된 한 가지 형태의 테이블에 담는다는 뜻 | 채널별 테이블을 두지 않습니다. 승인은 `revenue`, 취소는 `revenue_claim`에 담고, 두 테이블 모두 모든 채널을 같은 형태로 받습니다(E-7). |
+| D-04: 공통 필드는 타입이 있는 컬럼, 채널별 필드와 원문은 JSON | 공통 필드만 컬럼으로 두고, 나머지는 `raw_payload`(JSON)에 둡니다(E-1). |
+| S-09, D-03: 중복 판단 키 (source, source_txn_id), SEQUENCE 대리키, 배치 적재 | 두 테이블에 각각 유일 제약을 두고, `INSERT … ON CONFLICT DO NOTHING`으로 여러 행을 한 번에 넣습니다. |
+| S-10, S-12: 같은 키의 취소가 있으면 취소된 거래이고, 늦게 온 승인이 이를 되돌리지 않음. 취소가 먼저 온 거래로는 알림을 보내지 않음 | 취소는 언제나 `revenue_claim`에 쌓고, 승인 행을 갱신하지 않습니다. 승인을 저장할 때 같은 키의 클레임이 있으면 알림 대기 행을 만들지 않습니다. |
+| D-02: 트랜잭셔널 아웃박스, 사업장·영업일마다 한 행 | `first_sale_notification`에 유일 제약 (business_id, business_date)를 두고, 매출과 같은 트랜잭션에서 넣습니다. |
+| D-01, S-08: 원본을 먼저 커밋하고 입금예정일은 별도 스케줄러가 채움. 취소 행도 같은 규칙 | 두 테이블 모두 입금예정일 보강 상태 컬럼과, 보강을 기다리는 행만 담는 부분 인덱스를 둡니다. |
+| D-07: 인스턴스 여러 개, 하루 수백만 건 | 적재는 INSERT만으로 끝나 기존 행을 잠그지 않습니다. 디스패처와 보강 작업은 `FOR UPDATE SKIP LOCKED`로 행을 나눠 가져가고, 폴링 대상만 담는 부분 인덱스로 테이블이 커져도 조회 비용이 일정하게 합니다. |
+| S-13: 사업장 테이블은 이미 있다고 가정, 없으면 대체 문구 | `business`를 두되 매출과 클레임의 `business_id`에는 외래 키를 걸지 않습니다. 사업장 테이블에 없는 사업장의 레코드도 저장해야 하기 때문입니다. |
+| S-07: 관공서 공휴일 | `holiday`에 날짜와 이름을 둡니다. |
+| D-09: KST, `timestamptz` | 모든 시각 컬럼은 `timestamptz`, 날짜 컬럼은 `date`입니다. |
+| D-10: `card_number`는 저장하지 않음 | 원문 JSON에서도 `card_number`를 뺀 뒤 저장합니다. |
+
+## 2. ERD
+
+```mermaid
+erDiagram
+    business |o..o{ revenue : "business_id (논리 참조, FK 없음)"
+    business |o..o{ revenue_claim : "business_id (논리 참조, FK 없음)"
+    revenue |o..o| revenue_claim : "(source, source_txn_id) 자연키, FK 없음"
+    revenue ||--o| first_sale_notification : "revenue_id (알림을 일으킨 승인)"
+
+    revenue {
+        bigint id PK "SEQUENCE"
+        bigint business_id
+        varchar revenue_type "CARD, DELIVERY_APP, ONLINE_SHOPPING"
+        varchar source UK "UK(source, source_txn_id)"
+        varchar source_txn_id UK
+        bigint amount
+        timestamptz transacted_at
+        date business_date
+        jsonb raw_payload "card_number 제외 원문(E-1)"
+        timestamptz received_at "요청 수신"
+        timestamptz created_at "저장 시각"
+        varchar deposit_status "PENDING, DONE, FAILED"
+        date deposit_date "보강 전 NULL"
+        int deposit_attempts
+        timestamptz deposit_calculated_at
+    }
+
+    revenue_claim {
+        bigint id PK "SEQUENCE"
+        varchar claim_type UK "CANCEL"
+        bigint business_id
+        varchar revenue_type
+        varchar source UK "UK(source, source_txn_id, claim_type)"
+        varchar source_txn_id UK
+        bigint amount
+        timestamptz transacted_at
+        date business_date
+        jsonb raw_payload "card_number 제외 원문"
+        timestamptz received_at
+        timestamptz created_at
+        varchar deposit_status "PENDING, DONE, FAILED"
+        date deposit_date "차감 예정일"
+        int deposit_attempts
+        timestamptz deposit_calculated_at
+    }
+
+    first_sale_notification {
+        bigint id PK "E-3"
+        bigint business_id UK "UK(business_id, business_date)"
+        date business_date UK
+        bigint revenue_id FK
+        jsonb payload "문구 재료(E-2)"
+        timestamptz created_at
+        timestamptz printed_at "출력 전 NULL"
+    }
+
+    business {
+        bigint business_id PK
+        varchar name "상호명"
+    }
+
+    holiday {
+        date holiday_date PK
+        varchar name
+    }
+```
+
+## 3. 테이블 정의
+
+표준 포맷의 `status`가 APPROVED인 레코드는 `revenue`, CANCELED인 레코드는 `revenue_claim`에 넣습니다. 그 밖의 `status`는 받지 않습니다(E-10).
+
+### 3.1 `revenue` (매출: 승인)
+
+| 컬럼 | 타입 | NULL | 설명 |
+|---|---|---|---|
+| `id` | `bigint` | N | 대리키. 시퀀스로 만듭니다(D-03). |
+| `business_id` | `bigint` | N | 사업장 ID. `business`에 외래 키를 걸지 않습니다(S-13). |
+| `revenue_type` | `varchar(20)` | N | CARD, DELIVERY_APP, ONLINE_SHOPPING. 관측성의 "채널" 단위입니다(S-16). |
+| `source` | `varchar(30)` | N | SHINHAN, KB, HYUNDAI, BC, BAEMIN, COUPANG_EATS, YOGIYO, NAVER_SMARTSTORE. 모르는 값도 받습니다(S-14의 대체 표시). |
+| `source_txn_id` | `varchar(100)` | N | 원천 거래 ID. 숫자처럼 보여도 문자열입니다(D-04). |
+| `amount` | `bigint` | N | 원 단위 정수. 받은 그대로 저장합니다(S-18). |
+| `transacted_at` | `timestamptz` | N | 거래 시각. 알림의 {HH:mm}에 씁니다(S-15). |
+| `business_date` | `date` | N | 상류가 준 영업일. 알림 단위이자 입금예정일 기준일입니다(S-05, S-06). |
+| `raw_payload` | `jsonb` | N | 받은 레코드 원문에서 `card_number`를 뺀 것(D-10). 표준 포맷의 `status`와 채널별 필드는 여기서 읽습니다(E-1, E-9). |
+| `received_at` | `timestamptz` | N | 애플리케이션이 요청을 받은 시각(D-06) |
+| `created_at` | `timestamptz` | N | 행을 저장한 시각. "적재 완료"(원본 커밋)의 근사값으로 지연 측정에 씁니다(S-01). |
+| `deposit_status` | `varchar(10)` | N | PENDING(기본값), DONE, FAILED(D-01) |
+| `deposit_date` | `date` | Y | 입금예정일. 보강 전에는 NULL입니다. |
+| `deposit_attempts` | `int` | N | 보강 시도 횟수(기본값 0). 상한을 넘으면 FAILED로 둡니다. |
+| `deposit_calculated_at` | `timestamptz` | Y | 입금예정일을 채운 시각(D-06) |
+
+`status` 컬럼은 두지 않습니다. 이 테이블의 행은 모두 승인이기 때문입니다(E-9). 행은 저장한 뒤 입금예정일 보강 컬럼만 바뀝니다.
+
+### 3.2 `revenue_claim` (클레임: 취소)
+
+| 컬럼 | 타입 | NULL | 설명 |
+|---|---|---|---|
+| `id` | `bigint` | N | 대리키. 시퀀스로 만듭니다. |
+| `claim_type` | `varchar(20)` | N | CANCEL. 지금은 취소 하나뿐이고, 부분 취소나 반품 같은 종류가 생기면 값을 추가합니다. |
+| `business_id` ~ `raw_payload` | | | `revenue`와 같은 공통 필드와 원문입니다. 값은 취소 레코드에 들어 있는 그대로입니다(예: `transacted_at`은 취소 레코드가 준 시각). |
+| `received_at`, `created_at` | `timestamptz` | N | `revenue`와 같은 뜻 |
+| `deposit_status` ~ `deposit_calculated_at` | | | `revenue`와 같은 보강 컬럼. `deposit_date`는 차감(상계) 예정일로 해석합니다(S-08). |
+
+원거래와는 외래 키 없이 (source, source_txn_id)로 연결합니다. 취소가 승인보다 먼저 오거나, 원거래가 끝내 오지 않을 수 있기 때문입니다. 샘플의 취소 3건(50002, B2KX9900187, CE20261127002)은 모두 짝이 되는 승인이 없습니다.
+
+한 거래의 상태는 두 테이블을 (source, source_txn_id)로 맞춰 보면 셋 가운데 하나입니다.
+
+| `revenue` | `revenue_claim` | 거래 상태 |
+|---|---|---|
+| 있음 | 없음 | 승인 |
+| 있음 | 있음 | 승인 후 취소(또는 취소가 먼저 온 뒤 승인) |
+| 없음 | 있음 | 원거래를 알 수 없는 취소 |
+
+### 3.3 `first_sale_notification` (알림 대기 행, 아웃박스)
+
+| 컬럼 | 타입 | NULL | 설명 |
+|---|---|---|---|
+| `id` | `bigint` | N | 대리키(E-3) |
+| `business_id` | `bigint` | N | 사업장 ID |
+| `business_date` | `date` | N | 영업일. (business_id, business_date)에 유일 제약을 둡니다(D-02). |
+| `revenue_id` | `bigint` | N | 알림을 일으킨 승인. `revenue.id` 외래 키 |
+| `payload` | `jsonb` | N | 출력할 문구의 재료(상호명, 거래 시각 HH:mm, 채널 표시 이름, 금액)를 대기 행을 만들 때 채웁니다. 사업장 테이블에 없으면 이때 대체 문구를 넣습니다. 메시지 큐를 도입하면 그대로 메시지 본문이 됩니다(E-2). |
+| `created_at` | `timestamptz` | N | 대기 행을 만든 시각. 매출과 같은 트랜잭션에서 만들어집니다. |
+| `printed_at` | `timestamptz` | Y | 콘솔에 출력한 시각. NULL이면 출력 대기입니다. |
+
+대기 행은 이번 요청에서 새로 저장된 승인 가운데 아래 조건을 모두 만족하는 것으로만 만듭니다.
+
+- `amount`가 0보다 큽니다(S-11).
+- `business_date`가 오늘(KST)입니다(S-02).
+- 네이버 배송비 라인(`product_type` DELIVERY)이 아닙니다(S-11).
+- 같은 (source, source_txn_id)의 클레임이 아직 없습니다(S-12).
+
+### 3.4 `business` (사업장)
+
+| 컬럼 | 타입 | NULL | 설명 |
+|---|---|---|---|
+| `business_id` | `bigint` | N | 사업장 ID |
+| `name` | `varchar(100)` | N | 상호명. 이 테이블에 없는 사업장은 "사업장 {business_id}"로 출력합니다(S-13). |
+
+운영에는 이미 있는 테이블이라고 가정합니다. 이 저장소에서는 같은 역할의 테이블을 운영 마이그레이션(`db/migration`)으로 만들고, 샘플의 상호명 세 건은 로컬·테스트에서만 적용하는 Flyway 위치(예: `db/seed`)에 넣습니다(E-6).
+
+### 3.5 `holiday` (공휴일)
+
+| 컬럼 | 타입 | NULL | 설명 |
+|---|---|---|---|
+| `holiday_date` | `date` | N | 관공서 공휴일(대체·임시공휴일, 선거일 포함) |
+| `name` | `varchar(50)` | N | 공휴일 이름 |
+
+공휴일은 기준 데이터이므로 운영 마이그레이션에 넣습니다. 2026년 목록은 [04](./04-domain-notes.md) T03에 출처와 함께 있고, 2027년은 출처를 확인한 뒤 추가합니다(E-6).
+
+## 4. 제약과 인덱스
+
+| 테이블 | 이름(예정) | 정의 | 용도 |
+|---|---|---|---|
+| `revenue` | `uk_revenue_source_txn` | UNIQUE (`source`, `source_txn_id`) | 같은 승인의 중복 적재 방지. `ON CONFLICT`의 기준 |
+| `revenue` | `ix_revenue_deposit_pending` | (`id`) WHERE `deposit_status` = 'PENDING' | 보강을 기다리는 행만 담는 부분 인덱스. 보강이 끝난 행이 쌓여도 크기가 늘지 않습니다. |
+| `revenue_claim` | `uk_revenue_claim_source_txn_type` | UNIQUE (`source`, `source_txn_id`, `claim_type`) | 같은 취소의 중복 적재 방지. 승인 저장 때 같은 키의 클레임이 있는지 찾는 데에도 씁니다. |
+| `revenue_claim` | `ix_revenue_claim_deposit_pending` | (`id`) WHERE `deposit_status` = 'PENDING' | 클레임의 보강 대기 행 |
+| `first_sale_notification` | `uk_first_sale_business_date` | UNIQUE (`business_id`, `business_date`) | 사업장·영업일마다 대기 행 하나. 동시 요청과 재전송에서 알림 중복을 막습니다. |
+| `first_sale_notification` | `ix_first_sale_unprinted` | (`id`) WHERE `printed_at` IS NULL | 출력을 기다리는 행만 담는 부분 인덱스 |
+| `first_sale_notification` | FK | `revenue_id` → `revenue.id` | |
+| `revenue`, `revenue_claim` | CHECK | `revenue_type`, `deposit_status`, `claim_type` 값 목록 | E-5. `source`에는 두지 않습니다. |
+
+## 5. 주요 쓰기·조회 경로
+
+여러 인스턴스가 동시에 같은 경로를 실행해도 결과가 같도록, 한 번만 일어나야 하는 처리는 모두 DB 제약이나 행 잠금으로 보장합니다(D-07). 적재는 INSERT만 하므로 이미 저장된 행을 잠그지 않습니다.
+
+1. 적재(요청 하나가 트랜잭션 하나)
+   - 레코드를 검증합니다. `status`가 APPROVED나 CANCELED가 아니면 그 레코드만 INVALID로 응답하고 지표로 셉니다(E-10, D-05).
+   - APPROVED는 `INSERT INTO revenue (…) VALUES (…), (…) ON CONFLICT (source, source_txn_id) DO NOTHING RETURNING …`로, CANCELED는 같은 방식으로 `revenue_claim`에 한 번에 넣습니다.
+   - 들어가지 않은 레코드(이미 있는 키)는 저장된 행을 잠금 없이 읽어 비교합니다. 내용이 같으면 중복으로 응답합니다. 내용이 다르면 저장하지 않고 충돌로 응답하며, 로그(`card_number` 같은 민감 필드 제외)와 지표로 셉니다(E-8).
+   - 새로 저장된 승인 가운데 3.3절 조건을 만족하는 것으로 `INSERT INTO first_sale_notification (…) SELECT … WHERE NOT EXISTS (같은 키의 클레임) ON CONFLICT (business_id, business_date) DO NOTHING`을 실행합니다. 같은 요청 안에 같은 사업장·영업일이 여러 건이면 배열 순서상 첫 건만 시도합니다(S-03).
+   - 승인과 같은 키의 취소가 다른 인스턴스에서 동시에 커밋되면, 승인 쪽에서 클레임이 보이지 않아 알림이 나갈 수 있습니다. 이 경우는 "알린 뒤 취소된 경우"와 같게 다루고 다시 알리지 않습니다(S-12).
+2. 알림 디스패처(실행 방식은 메시지 큐 검토와 함께 보류, D-02)
+   - `SELECT … FROM first_sale_notification WHERE printed_at IS NULL ORDER BY id LIMIT :n FOR UPDATE SKIP LOCKED`로 행을 나눠 가져가 출력한 뒤, 같은 트랜잭션에서 `printed_at`을 채우고 커밋합니다.
+   - 출력하고 커밋하기 전에 프로세스가 멈추면 행 잠금이 풀리고 `printed_at`은 NULL로 남아, 다른 인스턴스가 다시 출력합니다. 이 구간에서만 중복 출력이 생길 수 있습니다(D-02).
+3. 입금예정일 보강 스케줄러(D-01)
+   - 두 테이블 각각에서 `SELECT id, business_date … WHERE deposit_status = 'PENDING' ORDER BY id LIMIT :n FOR UPDATE SKIP LOCKED`로 가져와 `holiday`를 참고해 계산한 뒤 `deposit_date`, `deposit_status`, `deposit_calculated_at`을 채웁니다.
+4. 지연 측정(S-01, D-06)
+   - "적재 완료 → 콘솔 출력" 지연은 `first_sale_notification.printed_at − revenue.created_at`입니다. 추론: PostgreSQL의 `now()`는 트랜잭션 시작 시각이므로, `created_at`은 `clock_timestamp()`로 채워 실제 저장 시각에 가깝게 합니다. 커밋 시각과의 차이는 같은 트랜잭션의 남은 작업 시간뿐입니다.
+
+## 6. 규모 추정
+
+D-07의 예시처럼 하루 매출이 500만 건이라고 가정하면, `revenue`에는 1년에 약 18억 2,500만 행이 쌓입니다(5,000,000 × 365). `revenue_claim`은 취소 비율만큼 쌓입니다. `first_sale_notification`은 사업장 30만 곳 기준 1년에 약 1억 950만 행입니다. 폴링 쿼리는 부분 인덱스만 보므로 이 크기와 상관없이 비용이 일정합니다. 테이블 자체의 크기 관리는 E-4에서 정했습니다.
+
+## 7. 설계 선택
+
+| ID | 쟁점 | 선택지와 트레이드오프 | 제안 | 결정 |
+|---|---|---|---|---|
+| E-1 | 원문과 채널별 필드를 어떻게 담을지 | A. `raw_payload` 하나(원문 전체, `card_number` 제외): 단순하고 원문 보존 원칙과 맞습니다. 공통 필드가 컬럼과 JSON 양쪽에 있게 됩니다. B. `channel_fields`(공통 필드 뺀 나머지)와 `raw_payload`를 따로 둠: 채널 필드를 꺼내기 쉽지만 같은 값이 두 번 저장됩니다. C. `channel_fields`만 둠: 중복이 없지만 원문을 그대로 남기지 않습니다. | A. 타입은 `jsonb`로 합니다. `jsonb`는 키 순서와 공백을 보존하지 않지만, 어차피 `card_number`를 빼므로 글자 그대로의 보존은 의미가 작고, 조회·인덱스가 가능합니다. | 결정: 제안대로(사용자, 2026-12-03) |
+| E-2 | 알림 대기 행에 무엇을 담을지 | A. `revenue_id`만 두고, 출력할 때 매출·사업장을 조회해 문구를 만듦: 행이 작고, 문구 규칙을 바꾸면 출력 시점에 바로 반영됩니다. B. 출력할 문구 재료(상호명, 시각, 채널명, 금액)를 `payload`에 담음: 출력 때 조인이 없고, 메시지 큐를 도입하면 그대로 메시지 본문이 됩니다. | B. 메시지 큐를 검토 중이므로 아웃박스 패턴의 일반적인 형태(행에 메시지 본문 저장)를 따릅니다. | 결정: 제안대로(사용자, 2026-12-03) |
+| E-3 | 알림 대기 행의 키 | A. 대리키 `id`와 UNIQUE(business_id, business_date): JPA 엔티티가 단순하고, 메시지 ID로 쓸 수 있습니다. B. 복합 기본키 (business_id, business_date): 컬럼과 인덱스가 하나씩 줄지만 JPA 매핑이 번거롭습니다. | A | 결정: 제안대로(사용자, 2026-12-03) |
+| E-4 | 큰 테이블의 크기 관리 | A. 지금은 파티셔닝하지 않고, 확장 방안을 README에 적음: 유일 키의 의미가 그대로입니다. B. `business_date` 월 단위로 범위 파티셔닝: 오래된 데이터를 파티션 단위로 지울 수 있습니다. 대신 PostgreSQL은 파티션 키를 유일 제약에 넣어야 하므로 중복 판단 키에 `business_date`가 들어가고, 같은 거래가 다른 영업일로 오면 중복을 막지 못합니다. | A | 결정: 제안대로(사용자, 2026-12-03) |
+| E-5 | 값 목록이 정해진 컬럼의 저장 방식 | A. `varchar`와 CHECK 제약: 값을 추가할 때 마이그레이션 하나면 되고 JPA의 문자열 enum 매핑과 잘 맞습니다. B. PostgreSQL enum 타입: 저장 공간이 작지만 값 추가·삭제가 번거롭고 JPA 매핑에 추가 설정이 필요합니다. C. 제약 없는 `varchar`: 잘못된 값을 DB가 막지 못합니다. | A. 단, `source`는 모르는 값도 받으므로 CHECK를 두지 않습니다. | 결정: 제안대로(사용자, 2026-12-03) |
+| E-6 | 샘플 사업장과 공휴일 데이터를 넣는 방식 | A. 운영 마이그레이션에 함께 넣음: 단순하지만 샘플 사업장이 운영 DB에도 들어갑니다. B. 공휴일은 기준 데이터이므로 운영 마이그레이션에, 샘플 사업장은 로컬·테스트에서만 적용하는 Flyway 위치에 넣음: 운영과 샘플이 섞이지 않습니다. 설정이 하나 늘어납니다. C. 테스트 코드에서만 넣음: 로컬 실행에서는 상호명 대신 대체 문구가 나옵니다. | B. 공휴일은 출처를 확인한 2026년부터 넣고, 2027년은 출처를 확인한 뒤 추가합니다. | 결정: 제안대로(사용자, 2026-12-03) |
+| E-7 | 취소와, 같은 키로 뒤에 온 레코드를 어디에 둘지 | A. 같은 행의 상태를 바꾸고 `revenue_history`에 이력과 충돌 원문을 남김: 원문을 모두 남기지만, 취소 때 기존 행을 잠그고 갱신합니다. B. `revenue`에 `canceled_at`, `cancel_payload`를 둠: 테이블이 줄지만 충돌과 늦은 승인의 원문이 남지 않습니다. C. 상태만 바꿈: 취소 원문까지 잃습니다. D. 모든 취소를 클레임 테이블에 쌓음: 적재가 INSERT만으로 끝나고, 취소가 먼저 와도 두 원문이 모두 남습니다. 승인 저장 때 클레임을 확인해야 하고, 보강 스케줄러가 두 테이블을 처리합니다. | 처음에는 A를 제안했습니다. "단일 테이블"을 모든 레코드가 한 테이블에 있어야 한다는 뜻으로 읽었기 때문입니다. | 결정: D(사용자 제안, 2026-12-03). 사용자는 "단일 테이블"을 표준화된 한 가지 형태의 테이블로 담는다는 뜻으로 해석했습니다(S-17). |
+| E-8 | 같은 키, 같은 종류인데 내용이 다른 재전송 | A. 저장하지 않고 응답, 로그, 지표로만 드러냄: 단순합니다. 이 경우의 원문은 남지 않으며 README에 밝힙니다. B. 충돌 테이블에 원문을 남김: 원문 보존을 예외 없이 지키지만 테이블이 늡니다. | A | 결정: A(사용자, 2026-12-03) |
+| E-9 | `revenue.status` 컬럼 | A. 뺌: 이 테이블에는 승인만 들어가므로 값이 항상 APPROVED입니다. B. 유지: 표준 포맷 필드를 그대로 두지만, 값이 하나뿐이고 취소만 있는 거래는 나타내지 못합니다. 현재 상태를 담으려고 갱신하면 INSERT만 하는 적재의 이점을 잃습니다. | A | 결정: A(사용자, 2026-12-03) |
+| E-10 | APPROVED, CANCELED가 아닌 `status`(예: 승인 대기) | A. 받지 않음: 그 레코드만 INVALID로 응답하고 지표로 셉니다. 의미를 모르는 상태를 추측해 저장하지 않습니다. B. 원문만 보관: 나중에 같은 키로 승인이 오면 상태 전이가 필요해집니다. C. 상태 이벤트 모델((source, source_txn_id, status)마다 한 행)로 일반화: 어떤 상태든 받지만 "같은 거래 = 한 행"이 바뀝니다. | A. 원천의 세부 상태(`card_status`, `settle_type`)는 `raw_payload`에 남습니다. 새 상태를 지원하려면 의미를 정한 뒤, 매출이면 `revenue`, 클레임이면 `claim_type`을 추가합니다. | 결정: A(사용자, 2026-12-03). 일단 단순하게 갑니다. |

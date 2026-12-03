@@ -134,6 +134,7 @@ docker run --rm -i \
 | [06-submission-and-ai-usage.md](./docs/06-submission-and-ai-usage.md) | 제출 요건, 커밋 방침, AI 도구 목록 |
 | [07-ai-review-log.md](./docs/07-ai-review-log.md) | AI 결과를 고치거나 버린 기록 |
 | [08-questions-for-practitioners.md](./docs/08-questions-for-practitioners.md) | 현업에게 확인할 질문, 답이 없을 때의 가정, 사용자가 정한 항목 |
+| [09-erd.md](./docs/09-erd.md) | ERD와 테이블 설계 |
 
 ## 작업 방식
 
