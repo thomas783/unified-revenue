@@ -23,7 +23,7 @@ import java.time.ZoneId
 @Import(TestcontainersConfiguration::class)
 @AutoConfigureMetrics
 @ApplyExtension(SpringExtension::class)
-class ApplicationSmokeSpec(
+class ApplicationSmokeTest(
     private val jdbcTemplate: JdbcTemplate,
     private val clock: Clock,
     @LocalServerPort private val port: Int,

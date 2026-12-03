@@ -17,16 +17,16 @@ import org.springframework.jdbc.core.JdbcTemplate
 @SpringBootTest
 @Import(TestcontainersConfiguration::class)
 @ApplyExtension(SpringExtension::class)
-class SchemaSpec(
-    private val jdbc: JdbcTemplate,
+class SchemaTest(
+    private val jdbcTemplate: JdbcTemplate,
 ) : BehaviorSpec({
 
     fun clearTransactionalTables() {
-        jdbc.execute("TRUNCATE first_sale_notification, revenue, revenue_claim")
+        jdbcTemplate.execute("TRUNCATE first_sale_notification, revenue, revenue_claim")
     }
 
     fun insertRevenue(source: String, sourceTxnId: String): Int =
-        jdbc.update(
+        jdbcTemplate.update(
             """
             INSERT INTO revenue (business_id, revenue_type, source, source_txn_id, amount,
                                  transacted_at, business_date, raw_payload, received_at)
@@ -38,7 +38,7 @@ class SchemaSpec(
         )
 
     fun insertClaim(source: String, sourceTxnId: String): Int =
-        jdbc.update(
+        jdbcTemplate.update(
             """
             INSERT INTO revenue_claim (claim_type, business_id, revenue_type, source, source_txn_id, amount,
                                        transacted_at, business_date, raw_payload, received_at)
@@ -50,7 +50,7 @@ class SchemaSpec(
         )
 
     fun insertNotification(revenueId: Long): Int =
-        jdbc.update(
+        jdbcTemplate.update(
             """
             INSERT INTO first_sale_notification (business_id, business_date, revenue_id, payload)
             VALUES (1001, '2026-11-27', ?, '{}'::jsonb)
@@ -62,7 +62,7 @@ class SchemaSpec(
     given("Flyway가 마이그레이션을 적용한 DB에서") {
 
         `when`("적용 이력을 조회하면") {
-            val history = jdbc.queryForList(
+            val history = jdbcTemplate.queryForList(
                 "SELECT version, script, success FROM flyway_schema_history ORDER BY installed_rank",
             )
 
@@ -77,7 +77,7 @@ class SchemaSpec(
         }
 
         `when`("공휴일을 연도별로 세면") {
-            val counts = jdbc.queryForList(
+            val counts = jdbcTemplate.queryForList(
                 "SELECT EXTRACT(YEAR FROM holiday_date)::int AS year, count(*) AS days FROM holiday GROUP BY 1 ORDER BY 1",
             ).associate { (it["year"] as Int) to (it["days"] as Long) }
 
@@ -87,7 +87,7 @@ class SchemaSpec(
         }
 
         `when`("연말과 연초 경계의 공휴일을 조회하면") {
-            val dates = jdbc.queryForList(
+            val dates = jdbcTemplate.queryForList(
                 "SELECT holiday_date::text FROM holiday WHERE holiday_date BETWEEN '2026-12-20' AND '2027-01-10' ORDER BY 1",
                 String::class.java,
             )
@@ -98,7 +98,7 @@ class SchemaSpec(
         }
 
         `when`("샘플 사업장을 조회하면") {
-            val names = jdbc.queryForList("SELECT business_id, name FROM business ORDER BY business_id")
+            val names = jdbcTemplate.queryForList("SELECT business_id, name FROM business ORDER BY business_id")
                 .associate { (it["business_id"] as Long) to (it["name"] as String) }
 
             then("과제 샘플의 상호명 세 건이 들어 있다") {
@@ -128,7 +128,7 @@ class SchemaSpec(
             clearTransactionalTables()
             insertRevenue("SHINHAN", "50001")
             insertRevenue("BAEMIN", "B2KX9900123")
-            val ids = jdbc.queryForList("SELECT id FROM revenue ORDER BY id", Long::class.java).filterNotNull()
+            val ids = jdbcTemplate.queryForList("SELECT id FROM revenue ORDER BY id", Long::class.java).filterNotNull()
             val results = listOf(insertNotification(ids[0]), insertNotification(ids[1]))
 
             then("사업장·영업일마다 한 행만 생긴다") {
@@ -141,7 +141,7 @@ class SchemaSpec(
 
             then("revenue_type은 CHECK 제약으로 막힌다") {
                 shouldThrow<DataIntegrityViolationException> {
-                    jdbc.update(
+                    jdbcTemplate.update(
                         """
                         INSERT INTO revenue (business_id, revenue_type, source, source_txn_id, amount,
                                              transacted_at, business_date, raw_payload, received_at)
@@ -153,7 +153,7 @@ class SchemaSpec(
 
             then("claim_type은 CANCEL만 받는다") {
                 shouldThrow<DataIntegrityViolationException> {
-                    jdbc.update(
+                    jdbcTemplate.update(
                         """
                         INSERT INTO revenue_claim (claim_type, business_id, revenue_type, source, source_txn_id, amount,
                                                    transacted_at, business_date, raw_payload, received_at)
@@ -170,23 +170,23 @@ class SchemaSpec(
 
             then("DONE인데 입금예정일이 없으면 막힌다") {
                 shouldThrow<DataIntegrityViolationException> {
-                    jdbc.update("UPDATE revenue SET deposit_status = 'DONE'")
+                    jdbcTemplate.update("UPDATE revenue SET deposit_status = 'DONE'")
                 }
             }
 
             then("WAITING_CALENDAR인데 기다리는 연도가 없으면 막힌다") {
                 shouldThrow<DataIntegrityViolationException> {
-                    jdbc.update("UPDATE revenue SET deposit_status = 'WAITING_CALENDAR'")
+                    jdbcTemplate.update("UPDATE revenue SET deposit_status = 'WAITING_CALENDAR'")
                 }
             }
 
             then("기다리는 연도를 함께 적으면 바뀐다") {
-                jdbc.update("UPDATE revenue SET deposit_status = 'WAITING_CALENDAR', deposit_waiting_year = 2028") shouldBe 1
+                jdbcTemplate.update("UPDATE revenue SET deposit_status = 'WAITING_CALENDAR', deposit_waiting_year = 2028") shouldBe 1
             }
         }
 
         `when`("폴링에 쓰는 인덱스를 조회하면") {
-            val indexes = jdbc.queryForList(
+            val indexes = jdbcTemplate.queryForList(
                 "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public'",
             ).associate { (it["indexname"] as String) to (it["indexdef"] as String) }
 
