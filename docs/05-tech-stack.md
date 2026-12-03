@@ -234,7 +234,7 @@ Initializr(Boot 4.2.0, Kotlin, Java 21)가 생성한 골격에서 아래만 바�
 
 ## 14. 확인 필요
 
-아래 항목은 문서와 바이트코드로는 문제가 없어 보였지만 실제로 실행해 보지 않은 것들입니다. 2026-12-03에 프로젝트 골격의 스모크 테스트로 다섯 항목을 확인했습니다. 스모크 테스트는 단위 `DescribeSpec` 하나(`TimeConfigSpec`)와 Testcontainers를 쓰는 통합 `BehaviorSpec` 하나(`ApplicationSmokeSpec`, 검증 3건)입니다.
+아래 항목은 문서와 바이트코드로는 문제가 없어 보였지만 실제로 실행해 보지 않은 것들입니다. 2026-12-03에 프로젝트 골격의 스모크 테스트로 다섯 항목을 확인했습니다. 스모크 테스트는 단위 `DescribeSpec` 하나(`TimeConfigSpec`)와 Testcontainers를 쓰는 통합 `BehaviorSpec` 하나(`ApplicationSmokeSpec`, 검증 3건)입니다. 아래 표의 클래스 이름은 확인 당시의 이름입니다. 이후 테스트 클래스 이름을 `<대상>Test`로 바꾸고(`ApplicationSmokeTest`, `SchemaTest`), 같은 내용을 통합 테스트가 확인하는 `TimeConfigSpec`은 지웠습니다([07](./07-ai-review-log.md) R-024).
 
 | 항목 | 확인 방법 | 결과(2026-12-03) |
 |---|---|---|

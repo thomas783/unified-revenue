@@ -287,6 +287,12 @@ DDL 관리:
 
 결정(2026-12-03, 사용자): 위 제안대로 E2, R2, V2를 택합니다. 공통 필드 검증에는 status가 APPROVED나 CANCELED인지 확인하는 것도 들어갑니다. 그 밖의 값은 그 레코드만 INVALID로 응답합니다([09](./09-erd.md) E-10).
 
+구현 세부(2026-12-03, 사용자): 경로는 `POST /api/v1/revenues`입니다. 한 요청은 최대 1,000건이고, 넘으면 요청 전체를 400으로 거부합니다. 레코드 결과는 CREATED, DUPLICATE, CONFLICT, INVALID 네 가지이고, 기존 행을 갱신하지 않으므로 UPDATED는 쓰지 않습니다. 응답 코드는 200입니다. 잠금 충돌(데드락, 직렬화 오류)이 나면 요청 트랜잭션을 최대 3번까지 실행하고, 그래도 실패하면 503을 돌려줍니다. revenue_type과 source의 조합은 검사하지 않습니다. 경로를 정할 때 `/revenue-records`(Zalando 가이드라인의 bulk 방식. 이 방식은 207을 요구합니다)와 `:batchCreate`(Google AIP-233. 동기 일괄 생성의 원자성을 요구해 R2와 맞지 않습니다)도 검토했고, 사용자가 `/revenues`를 택했습니다.
+
+검증 구조(2026-12-03, 사용자): 공통 필드 8개는 `RevenueRecordParser` 한곳에서 검증합니다. 채널별 필드는 revenue_type마다 전략(`ChannelFieldsParser` 구현: 카드, 배달앱, 온라인쇼핑)을 하나씩 두고, 전략이 시스템이 해석하는 필드만 검증해 채널 상세(`ChannelDetail`)를 만듭니다. 전략은 Spring 빈이고, `RevenueRecordParser`가 목록으로 주입받아 revenue_type으로 고릅니다. 기동할 때 revenue_type마다 전략이 정확히 하나씩 있는지 검사해, 빠지거나 겹치면 애플리케이션이 뜨지 않습니다. 지금 해석하는 채널 필드는 온라인쇼핑의 `product_type` 하나입니다. 네이버 배송비 라인인지도 온라인쇼핑 전략이 판단하고(S-11), 서비스는 채널 상세가 알려 주는 첫 매출 알림 대상 여부(`firstSaleEligible`)만 봅니다. 카드와 배달앱 전략은 검증하는 필드가 없고, 두 채널 레코드의 `product_type`은 해석하지 않으므로 검사하지 않습니다(V2). `card_number`는 보안 처리라서 전략에 두지 않고, revenue_type과 상관없이 공통 단계에서 지웁니다(D-10). 사용자는 처음에 revenue_type별 어댑터 패턴을 제안했습니다. 입력이 이미 표준 포맷이라 형식을 바꿀 것이 없어서, 타입별 규칙을 고르는 전략 구조로 구현했습니다. 채널이 원본 형식으로 보내게 되면 그때 source별 어댑터를 둡니다.
+
+DB 제약 사전 검사(2026-12-03, 사용자): 저장은 요청 하나에 트랜잭션 하나이고 승인과 취소를 각각 여러 행 INSERT 문 하나로 넣으므로, DB가 거부하는 값이 한 건이라도 있으면 요청 전체가 500으로 실패하고 정상 레코드도 롤백됩니다. 로컬에서 재현한 경우는 `source` 30자·`source_txn_id` 100자 초과, 문자열 안의 U+0000(값, 키, 텍스트 컬럼 모두), PostgreSQL 범위를 넘는 날짜(`+5874898`년 date, `+300000`년 timestamptz)입니다. 짝 없는 서로게이트는 JDBC가 `?`로 바꿔 저장해 원문이 달라졌습니다. 선택지는 A(파서가 DB 제약을 미리 검사), B(A에 더해 일괄 INSERT가 데이터 오류로 실패하면 레코드마다 savepoint로 다시 실행해 문제 레코드만 골라냄), C(언제나 레코드마다 savepoint)였고, 사용자가 A를 택했습니다. 파서는 길이를 PostgreSQL처럼 코드 포인트로 세고, 저장할 payload(`card_number`를 뺀 원문)의 모든 키와 문자열 값에서 U+0000과 짝 없는 서로게이트를 찾고, 날짜와 시각은 4자리 연도(0001~9999)만 받습니다. 연도는 PostgreSQL 범위 전체 대신 INVALID 문구(`yyyy-MM-dd`, ISO-8601)가 이미 약속하는 4자리 연도로 제한했습니다. 이런 레코드는 그 레코드만 INVALID입니다. 예상하지 못한 DB 데이터 오류, 잠금 충돌(503), DB 장애는 여전히 요청 전체 실패이고, 모든 쓰기가 `ON CONFLICT`라 같은 요청을 다시 보내도 결과가 같습니다. 예상하지 못한 데이터 오류가 운영에서 보이면 B를 더합니다.
+
 상태: 결정
 
 ## 운영과 검증
@@ -332,7 +338,7 @@ DDL 관리:
 
 제안(미확정): 건수는 A의 카운터(source, revenue_type, 결과 태그)로 노출하고, 지연은 DB에 남긴 시각(received_at, committed_at, printed_at, deposit_calculated_at)으로 계산합니다. 부하 테스트 스크립트와 구간별 p95 결과를 README에 첨부하고, 측정 조건(요청 수, 동시성, 설정한 저장 지연)을 함께 적습니다.
 
-결정(2026-12-03, 사용자, 지표 정의): 위 제안대로 합니다. "채널별" 건수의 단위는 [S-16](./02-spec-ambiguities.md#s-16-채널의-단위)에 따라 revenue_type 3개입니다.
+결정(2026-12-03, 사용자, 지표 정의): 위 제안대로 합니다. "채널별" 건수의 단위는 [S-16](./02-spec-ambiguities.md#s-16-채널의-단위)에 따라 revenue_type 3개입니다. 적재 API에서 구현한 지표는 `revenue.ingest.records`(태그 revenue_type, result), `first.sale.notifications.enqueued`, `revenue.ingest.retries`입니다. 알림 대기 행 카운터는 처음에 `first.sale.notifications.created`로 지었습니다. 그런데 OpenMetrics가 카운터의 `_created` 접미사를 생성 시각 용도로 예약해 두어서, Prometheus에서 `first_sale_notifications_total`로 바뀌어 나왔습니다. 그래서 이름을 `enqueued`로 바꿨습니다.
 
 상태: 결정
 
