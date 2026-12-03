@@ -240,7 +240,7 @@ Initializr(Boot 4.2.0, Kotlin, Java 21)가 생성한 골격에서 아래만 바�
 |---|---|---|
 | `kotest-extensions-spring` 6.2.7이 Spring Framework 7.1, Boot 4.2.0에서 동작하는지 | 통합 스펙에서 컨텍스트 로딩과 생성자 주입이 되는지 봅니다. | 동작합니다. `@ApplyExtension(SpringExtension::class)`로 컨텍스트가 뜨고, `JdbcTemplate`, `Clock`, `@LocalServerPort`가 생성자로 주입되었습니다. |
 | `kotest-runner-junit6`(JUnit 6.0.3 기준)이 Boot가 관리하는 JUnit Platform 6.1.3에서 스펙을 찾는지 | `./gradlew test`와 `--tests` 필터로 두 스펙이 모두 실행되는지 봅니다. | 찾습니다. `./gradlew test`는 두 스펙(검증 4건)을 모두 실행했고, `--tests '*TimeConfigSpec*'`는 그 스펙만 실행했습니다. |
-| Kotest에서 띄운 컨텍스트로 `@ServiceConnection` 컨테이너가 연결되는지 | 통합 스펙에서 Flyway 마이그레이션과 `ddl-auto=validate`가 통과하는지 봅니다. | 연결됩니다. Flyway가 Testcontainers의 PostgreSQL 18.7에 접속했습니다. 아직 마이그레이션과 엔티티가 없어서 Flyway는 "No migrations found" 경고만 냈고, 실제 마이그레이션과 `validate`는 첫 스키마를 만들 때 다시 봅니다. |
+| Kotest에서 띄운 컨텍스트로 `@ServiceConnection` 컨테이너가 연결되는지 | 통합 스펙에서 Flyway 마이그레이션과 `ddl-auto=validate`가 통과하는지 봅니다. | 연결됩니다. Flyway가 Testcontainers의 PostgreSQL 18.7에 접속했습니다. 첫 스키마를 추가한 뒤 V1, V2와 샘플 사업장 시드가 적용되는 것을 `SchemaSpec`으로 확인했습니다. 엔티티가 아직 없어서 `validate`는 첫 엔티티를 만들 때 다시 봅니다. |
 | `testcontainers-junit-jupiter`를 빼도 되는지 | 뺀 상태로 위 통합 스펙이 통과하는지 봅니다. | 빼도 됩니다. 이 의존성 없이 통합 스펙이 통과했습니다. |
 | Docker 엔진 버전과 Testcontainers 2.0.5의 연결 | 데몬을 켠 뒤 `docker version`과 통합 스펙 실행으로 봅니다. | Docker 엔진 29.2.0(API 1.53)에서 Testcontainers 2.0.5가 연결되었습니다. 같은 날 Docker Desktop을 업데이트한 뒤 엔진 29.10.1(API 1.57)에서도 테스트 4건이 모두 통과했습니다. |
 | Hibernate 7.4에서 Jackson 3만 있을 때 JSON 매퍼가 자동으로 선택되는지 | [03](./03-design-considerations.md) D-04에서 JSON 컬럼을 쓰기로 정했으므로, 첫 엔티티를 만들 때 봅니다. | 미확인 |

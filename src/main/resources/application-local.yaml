@@ -1,0 +1,4 @@
+# 로컬 실행(bootRun)과 테스트에서 켜는 프로파일. 과제 샘플의 사업장 데이터를 함께 넣는다.
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/seed
