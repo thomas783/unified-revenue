@@ -45,9 +45,18 @@
 - 미결정 항목이 구현을 막으면 선택지와 추천안을 정리해 사용자에게 묻습니다. 결정이 나면 해당 문서의 항목 상태와 근거를 바로 갱신합니다.
 - 외부에서 받은 데이터는 보정하거나 추정하지 않고 원문 그대로 저장합니다. 값이 서로 어긋나면 검증 단계에서 드러나게 합니다. 단, 같은 키, 같은 종류인데 내용이 다른 재전송은 저장하지 않고 응답, 로그, 지표로 드러냅니다(`docs/09-erd.md` E-8).
 - 공휴일 데이터는 연도마다 공식 출처(월력요항 등)로 확인해 새 Flyway 마이그레이션으로 추가하고, 출처를 SQL 주석에 적습니다. 다음 연도 목록은 연말 전에 넣습니다(`docs/09-erd.md` 3.5절).
-- 시간대는 `Asia/Seoul`로 명시하고, 현재 시각은 주입할 수 있는 `Clock`으로 읽습니다. JVM 기본 시간대와 PostgreSQL 시간대도 `Asia/Seoul`로 맞추고, 시각 컬럼은 `timestamptz`로 둡니다(`docs/03-design-considerations.md` D-09).
+- 시간대는 `Asia/Seoul`로 명시하고, 현재 시각은 주입할 수 있는 `Clock`으로 읽습니다. 시간대 값은 `config/Kst.kt`의 `KST` 상수를 쓰고 `ZoneId.of("Asia/Seoul")`을 다시 만들지 않습니다. JVM 기본 시간대와 PostgreSQL 시간대도 `Asia/Seoul`로 맞추고, 시각 컬럼은 `timestamptz`로 둡니다(`docs/03-design-considerations.md` D-09).
 - `card_number`는 저장하지 않습니다(`docs/03-design-considerations.md` D-10). `authorization_number`, `merchant_number`는 저장하되, 이 필드들과 `card_number`는 로그, 콘솔, 오류 메시지에 출력하지 않습니다.
 - 운영은 인스턴스 여러 개가 하나의 PostgreSQL을 함께 쓰고 수백만 건 규모의 트래픽을 처리한다고 전제합니다(`docs/03-design-considerations.md` D-07). 한 번만 일어나야 하는 처리는 JVM 메모리가 아니라 DB 유일 제약과 원자적 SQL로 보장하고, 대량 처리는 배치로 하며, 주기 작업은 인스턴스끼리 행을 나눠 처리합니다.
+- 클래스(엔티티, 리포지토리, DTO, 예외, 열거형 등)는 파일 하나에 하나씩 둡니다.
+- 생성자로 주입받는 의존성의 프로퍼티 이름은 타입 이름을 camelCase로 그대로 씁니다(예: `revenueIngestWriter`, `firstSaleNotificationPayloadFactory`, `jdbcTemplate`). `writer`, `parser`, `repository`처럼 줄이지 않고, 목록은 복수형으로 씁니다(예: `channelFieldsParsers`). 테스트 클래스가 주입받는 빈도 같습니다.
+- revenue_type마다 달라지는 채널 필드 해석과 채널별 판단(예: 네이버 배송비 라인)은 `ChannelFieldsParser` 전략 구현에 둡니다. 구현은 revenue_type마다 하나씩 `@Component` 클래스로 만들어 `ingest/application/channel/<타입>` 패키지에 두고, `RevenueRecordParser`가 목록으로 주입받아 revenue_type으로 고릅니다. 기동할 때 타입마다 전략이 정확히 하나씩 있는지 검사하므로, revenue_type을 추가하면 전략도 함께 추가합니다. 서비스는 채널을 알지 않고 `ChannelDetail`이 알려 주는 값(예: `firstSaleEligible`)만 봅니다. 공통 필드 검증과 `card_number` 제거 같은 보안 처리는 전략에 두지 않고 `RevenueRecordParser`의 공통 단계에서 합니다(`docs/03-design-considerations.md` D-05).
+- 레코드 하나의 값 때문에 적재 요청 전체가 실패하지 않게 합니다. DB가 거부하거나 바꿔 저장하는 값(컬럼 길이, 날짜 범위, U+0000과 짝 없는 서로게이트)은 `RevenueRecordParser`가 미리 INVALID로 거릅니다. 컬럼 길이나 타입을 바꾸는 마이그레이션을 추가하면 이 사전 검사도 함께 바꿉니다(`docs/03-design-considerations.md` D-05).
+- 잠금 충돌 때 다시 실행하는 쓰기는 별도 빈의 `@Transactional` 메서드로 두고(예: `RevenueIngestWriter.store`), 재시도 루프는 트랜잭션이 없는 호출 쪽(예: `RevenueIngestService`)에 둡니다. 같은 클래스 안의 호출은 프록시를 거치지 않아 트랜잭션이 열리지 않고, 바깥에 트랜잭션이 있으면 PG가 중단시킨 트랜잭션 안에서 다시 시도하게 되기 때문입니다. `TransactionTemplate`은 쓰지 않습니다. 트랜잭션 경계는 첫 SQL이 아닌 뒤쪽 SQL에서 실패를 일으켜, 먼저 쓴 행이 롤백되는지로 테스트합니다.
+- 다른 빈을 주입받지 않고 상태도 없는 클래스는 Spring 빈으로 등록하지 않습니다. 함수만 있으면 Kotlin `object`로 두고, 고정된 값 목록이면 enum으로 둡니다(예: `ChannelName`). 의존성이 생기면 그때 빈으로 바꿉니다. 단, 목록으로 주입받아 고르는 전략 구현은 상태가 없어도 빈으로 둡니다.
+- 기능 패키지는 역할에 따라 `api`(컨트롤러, 요청·응답 DTO, 예외 처리기), `application`(서비스, 입력 검증, 처리 결과와 예외), `domain`(도메인 타입), `persistence`(리포지토리와 행 타입) 하위 패키지로 나눕니다(예: `ingest`). 파일이 몇 개뿐인 패키지는 나누지 않습니다.
+- API 응답과 알림 대기 행 `payload`의 JSON 키는 요청 형식(§2)과 같은 snake_case입니다. `application.yaml`의 `spring.jackson.property-naming-strategy: SNAKE_CASE`로 맞추고, DTO 필드마다 `@JsonProperty`를 붙이지 않습니다. JSON 라이브러리는 Spring Boot 기본인 Jackson 3 하나만 씁니다.
+- 테이블의 기본키 컬럼 이름은 `id`, 다른 테이블을 가리키는 컬럼은 `<테이블>_id`로 씁니다. 이미 적용된 Flyway 마이그레이션은 고치지 않고, 바꿀 것은 새 마이그레이션으로 추가합니다.
 - 요청받지 않은 기능이나 인프라는 추가하지 않습니다. 필요하다고 판단되면 근거와 함께 먼저 제안합니다.
 
 ## 브랜치, 커밋, PR
@@ -71,8 +80,10 @@
 - 기능을 구현하거나 고친 뒤에는 관련 테스트를 실행하고 결과를 확인합니다.
 - 과제 정의서 §2의 샘플 14건은 원문 JSON 그대로 테스트 픽스처로 사용합니다.
 - 테스트는 Kotest로 작성하고 JUnit Jupiter 테스트 클래스는 만들지 않습니다. 단위 테스트는 `DescribeSpec`으로 쓰고 Spring 컨텍스트를 띄우지 않습니다. 통합 테스트는 `BehaviorSpec`으로 쓰고 `@SpringBootTest`, Testcontainers 설정 `@Import`, `@ApplyExtension(SpringExtension::class)`를 붙입니다.
+- 테스트 클래스와 파일 이름은 Kotest 스타일(`DescribeSpec`, `BehaviorSpec`)과 상관없이 `<대상>Test`로 짓습니다(예: `RevenueIngestApiTest`).
 - Testcontainers의 `@Testcontainers`/`@Container`는 JUnit Jupiter 확장이라 Kotest에서 동작하지 않으므로 쓰지 않습니다. 컨테이너는 `@TestConfiguration`의 `@Bean @ServiceConnection`으로 등록합니다.
 - 무작위 테스트 데이터가 필요하면 Kotest Arb(`kotest-property`)를 씁니다.
+- 동시성처럼 실행 순서에 따라 결과가 달라지는 보장을 확인하는 테스트는, 그 보장을 만드는 코드를 일부러 빼고 돌려서 테스트가 실패하는지 확인합니다. 실패하지 않으면 테스트가 보장을 검증하지 못하는 것이므로 보강합니다.
 - `bootRun`과 테스트는 `local` 프로파일로 실행되어, `db/seed`의 샘플 사업장이 함께 들어갑니다. 운영 마이그레이션 위치(`db/migration`)에는 샘플 데이터를 넣지 않습니다.
 - `BehaviorSpec`의 `given`·`when` 본문은 테스트 트랜잭션 밖에서 실행되어 롤백되지 않습니다. 통합 테스트의 데이터 격리는 트랜잭션 롤백에 기대지 않습니다(`docs/05-tech-stack.md` 10.1절).
 
