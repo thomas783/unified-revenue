@@ -262,26 +262,27 @@ Initializr(Boot 4.2.0, Kotlin, Java 21)가 생성한 골격에서 아래만 바�
 - 2026-12-03에 사용자가 CI를 GitHub Actions로 정했습니다. 빌드와 테스트 워크플로는 `.github/workflows/ci.yml`이고, job 이름(`Build and test`)이 PR의 체크 이름으로 보입니다. 이 절의 나머지 항목은 이 워크플로에 대한 내용이고, PR 자동 리뷰 워크플로는 16.1절에 따로 적었습니다.
 - 실행 시점은 모든 PR과 `main` 푸시입니다. PR에 기준 브랜치 필터를 두지 않았으므로, 다른 PR 위에 쌓은 PR(기준 브랜치가 `main`이 아닌 PR)에서도 실행됩니다. 단, 워크플로 파일이 PR의 head 브랜치에 있어야 실행됩니다.
 - 실행 명령은 `./gradlew build`입니다. 컴파일, 테스트(Testcontainers 통합 테스트 포함), `bootJar`까지 로컬과 같은 명령으로 확인합니다.
-- 러너는 `ubuntu-24.04`로 고정합니다. 이미지에 `latest`를 쓰지 않는 규칙과 같은 이유입니다. 추론: GitHub 호스트 Ubuntu 러너에는 Docker가 있으므로 Testcontainers가 동작합니다(확인 필요, 첫 실행에서 확인).
+- 러너는 `ubuntu-24.04`로 고정합니다. 이미지에 `latest`를 쓰지 않는 규칙과 같은 이유입니다. GitHub 호스트 Ubuntu 러너에서 Testcontainers 통합 테스트가 동작하는 것을 PR #4의 첫 실행에서 확인했습니다.
 - `actions/setup-java`로 Temurin 21을 설치합니다. Gradle 툴체인이 요구하는 JDK 21이 이미 있으므로, foojay로 JDK를 내려받지 않습니다.
 - `gradle/actions/setup-gradle`은 Gradle wrapper 파일을 알려진 체크섬과 대조하는 검증을 기본으로 수행합니다(setup-gradle 문서 "Gradle Wrapper validation").
 - 캐시: setup-gradle v6의 기본 캐시(Enhanced Caching)는 독점 구성요소이고, 공개 저장소에서는 무료지만 비공개 저장소에서는 "Free Preview"입니다. 저장소를 공개로 바꿨으므로 기본값을 씁니다. 비공개로 되돌린다면 MIT 라이선스인 `cache-provider: basic`으로 바꿉니다.
 - 권한은 `contents: read`만 줍니다.
 - 액션 버전은 2026-12-03 기준 최신 릴리스(checkout v7.0.1, setup-java v6.3.0, gradle/actions v6.4.1)의 메이저 태그로 고정합니다.
-- 워크플로 파일은 로컬에서 YAML 구조만 확인했고, 실제 실행은 첫 PR에서 확인합니다.
+- PR #4에서 처음 실행되어 통과했습니다. Gradle wrapper 검증도 통과했습니다.
+- 알려진 문제: 2026-12-03에 새 실행의 첫 시도가 Gradle 플러그인 의존성(`kotlin-gradle-plugins-bom`)을 받다가 Maven Central의 `429 Too Many Requests`로 실패한 일이 세 번 있었습니다. 세 번 모두 실패한 job만 다시 실행하자 통과했습니다. 캐시는 복원되었는데도 이 파일을 네트워크에서 다시 받으려 한 원인은 아직 조사하지 않았습니다.
 
 ### 16.1 PR 자동 리뷰: `claude-review.yml`
 
 - 2026-12-03에 사용자가 PR마다 Claude가 코드 리뷰를 남기는 워크플로를 추가하기로 했습니다. 워크플로는 `.github/workflows/claude-review.yml`이고, `anthropics/claude-code-action@v1`과 모델 `claude-opus-5-5`를 씁니다.
 - 실행 시점은 PR을 열거나(opened), 커밋을 올리거나(synchronize), 초안을 리뷰 요청 상태로 바꾸거나(ready_for_review), 다시 열 때(reopened)입니다. 초안 PR은 건너뜁니다. 같은 PR에 새 커밋이 오면 진행 중인 리뷰를 취소하고 최신 커밋을 리뷰합니다.
-- 결과는 인라인 코멘트와 종합 코멘트 하나로 남습니다. 종합 코멘트에는 판정(머지 가능, 머지 불가, 판정 보류)과 P1~P3 이슈 수를 적고, 새 커밋마다 같은 코멘트를 갱신합니다. 리뷰는 PR 승인, 변경 요청, 커밋 상태를 만들지 않습니다. 따라서 체크 목록에 보이는 `Claude code review` job의 성공은 리뷰가 끝까지 실행됐다는 뜻일 뿐이고, 판정은 종합 코멘트에서 확인합니다.
+- 결과는 인라인 코멘트와 종합 코멘트 하나로 남습니다. 종합 코멘트에는 판정(머지 가능, 머지 불가, 판정 보류)과 P1~P3 이슈 수를 적고, 새 커밋마다 같은 코멘트를 갱신합니다. 리뷰는 PR 승인, 변경 요청, 커밋 상태를 만들지 않습니다. 따라서 체크 목록에 보이는 `Claude code review` job의 성공은 리뷰가 끝까지 실행됐다는 뜻일 뿐이고, 판정은 종합 코멘트에서 확인합니다. 머지 조건에는 이 판정이 들어갑니다(`CLAUDE.md` "브랜치, 커밋, PR" 절, [06](./06-submission-and-ai-usage.md) 2절).
 - 리뷰 관점은 `CLAUDE.md`와 이 저장소의 결정 문서를 기준으로 합니다(스펙 근거, 원문 보존, `Asia/Seoul`과 `Clock`, `card_number` 비저장, Boot 4·Jackson 3 관용구, Kotest 규칙 등). 리뷰 job은 테스트를 실행하지 않고 코드 분석만 합니다.
 - 리뷰는 운영 전제(인스턴스 여러 개가 하나의 PostgreSQL을 함께 쓰고 수백만 건 규모의 트래픽을 처리, [03](./03-design-considerations.md) D-07)를 기준으로 합니다. 그래서 리뷰 관점에 동시성·다중 인스턴스(DB 제약과 원자적 SQL, SKIP LOCKED 작업 분배, 트랜잭션 경계)와 처리량·지연(배치 적재, 폴링 쿼리 비용, 메모리·커넥션 상한)을 따로 두었습니다. 동시 실행에서 중복 적재나 알림 중복·누락이 생기는 경쟁 조건은 P1, 수백만 건 규모에서 처리량이나 지연 목표를 깨는 구조적 병목은 P2입니다. 새 인프라(메시지 큐 등)는 요구하지 않고, PostgreSQL만으로 해결할 수 없다는 근거가 있을 때만 확인 사항으로 남깁니다.
 - 인증: Claude 호출에는 저장소 시크릿 `CLAUDE_CODE_OAUTH_TOKEN`을 쓰고, GitHub API 호출에는 `github_token` 입력으로 넘긴 `GITHUB_TOKEN`을 씁니다. `github_token`을 넘기지 않으면 액션이 OIDC로 Claude GitHub App 토큰을 따로 받는데, 이 토큰에는 job의 `permissions`가 적용되지 않습니다(액션의 `src/github/token.ts`, `docs/security.md`). 그래서 `GITHUB_TOKEN`을 넘겨 권한을 `contents: read`, `pull-requests: write`, `checks: read`, `statuses: read`로 제한합니다. 저장소 설정에서 GitHub Actions의 PR 승인이 꺼져 있으므로(`can_approve_pull_request_reviews: false`), 리뷰 job은 PR을 승인할 수 없습니다. 코멘트 작성자는 `github-actions[bot]`으로 표시됩니다.
 - 공개 저장소에 맞춘 설정: 액션은 포크에서 온 PR을 기본값으로 건너뛰고(`allow_fork_prs` 기본값 `false`), 쓰기 권한이 없는 사용자가 실행하면 리뷰를 거부합니다. `show_full_output`은 도구 실행 결과 전체를 Actions 로그에 남기므로 켜지 않습니다.
 - 러너는 `ubuntu-24.04`, `actions/checkout`은 `ci.yml`과 같은 v7을 씁니다.
-- 추론: `github_token`을 넘기면 액션이 OIDC 토큰 교환을 하지 않으므로, 워크플로 파일이 기본 브랜치의 파일과 같아야 한다는 교환 단계의 검사도 거치지 않습니다. 그래서 이 워크플로를 추가하는 PR에서도 리뷰가 실행됩니다(확인 필요, 첫 PR에서 확인).
-- 워크플로 파일은 로컬에서 YAML 구조와 액션 입력 이름만 확인했고, 실제 실행은 첫 PR에서 확인합니다.
+- 추론: `github_token`을 넘기면 액션이 OIDC 토큰 교환을 하지 않으므로, 워크플로 파일이 기본 브랜치의 파일과 같아야 한다는 교환 단계의 검사도 거치지 않습니다. 그래서 이 워크플로를 추가하는 PR에서도 리뷰가 실행됩니다. 이 워크플로를 추가한 PR #5에서 리뷰가 실행된 것으로 확인했습니다.
+- PR #5에서 처음 실행되어 인라인 코멘트 1건과 종합 코멘트(판정 "머지 가능", P3 1건)를 남겼습니다.
 
 ## 출처
 

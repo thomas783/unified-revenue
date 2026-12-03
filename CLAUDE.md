@@ -44,7 +44,7 @@
 - 미결정 항목이 구현을 막으면 선택지와 추천안을 정리해 사용자에게 묻습니다. 결정이 나면 해당 문서의 항목 상태와 근거를 바로 갱신합니다.
 - 외부에서 받은 데이터는 보정하거나 추정하지 않고 원문 그대로 저장합니다. 값이 서로 어긋나면 검증 단계에서 드러나게 합니다.
 - 시간대는 `Asia/Seoul`로 명시하고, 현재 시각은 주입할 수 있는 `Clock`으로 읽습니다. JVM 기본 시간대와 PostgreSQL 시간대도 `Asia/Seoul`로 맞추고, 시각 컬럼은 `timestamptz`로 둡니다(`docs/03-design-considerations.md` D-09).
-- `card_number`는 저장하지 않습니다(`docs/03-design-considerations.md` D-10). 이 필드를 포함한 민감 필드는 로그, 콘솔, 오류 메시지에도 출력하지 않습니다.
+- `card_number`는 저장하지 않습니다(`docs/03-design-considerations.md` D-10). `authorization_number`, `merchant_number`는 저장하되, 이 필드들과 `card_number`는 로그, 콘솔, 오류 메시지에 출력하지 않습니다.
 - 운영은 인스턴스 여러 개가 하나의 PostgreSQL을 함께 쓰고 수백만 건 규모의 트래픽을 처리한다고 전제합니다(`docs/03-design-considerations.md` D-07). 한 번만 일어나야 하는 처리는 JVM 메모리가 아니라 DB 유일 제약과 원자적 SQL로 보장하고, 대량 처리는 배치로 하며, 주기 작업은 인스턴스끼리 행을 나눠 처리합니다.
 - 요청받지 않은 기능이나 인프라는 추가하지 않습니다. 필요하다고 판단되면 근거와 함께 먼저 제안합니다.
 
@@ -56,7 +56,9 @@
 - 커밋은 원자적으로 나눕니다. 커밋 하나에는 논리적인 변경 하나만 담고, 각 커밋이 컴파일되는 상태를 유지합니다.
 - 커밋 메시지는 `<type>: <영어 명령형 요약>` 형식으로 씁니다. type은 `feat`, `fix`, `docs`, `test`, `refactor`, `build`, `ci`, `chore` 가운데 하나입니다.
 - 커밋, 브랜치 푸시, PR 생성은 사용자가 명시적으로 지시할 때만 합니다. 작업이 끝나도 자동으로 커밋하지 않고, 변경을 작업 트리에 둔 채 보고합니다(2026-12-03 사용자 지시). 지시를 받으면 위 규칙대로 커밋을 나눠 만듭니다. PR 본문에는 변경 내용, 관련 문서 항목(S-xx, D-xx 등), 검증 방법과 결과를 적습니다.
-- CI 체크는 GitHub Actions의 `Build and test` job입니다(`docs/05-tech-stack.md` 16절). 머지하기 직전에 `gh pr checks`로 CI 체크가 모두 통과했는지 직접 확인하고, 모두 통과했으면 머지합니다. 체크가 실패했거나 진행 중이면 머지하지 않습니다. 체크가 하나도 없으면 통과로 보지 않고 사용자에게 묻습니다.
+- 머지하기 직전에 아래 두 조건을 직접 확인하고, 둘 다 만족할 때만 머지합니다.
+  - CI: `gh pr checks`에서 GitHub Actions의 `Build and test`(`docs/05-tech-stack.md` 16절)가 통과해야 합니다. 실패했거나 진행 중이면 머지하지 않습니다. 이 체크가 없으면 통과로 보지 않고 사용자에게 묻습니다.
+  - 리뷰: Claude 리뷰(`Claude code review`, `docs/05-tech-stack.md` 16.1절)의 종합 코멘트가 PR의 최신 커밋을 리뷰했고 판정이 "머지 가능"이어야 합니다. 판정이 "머지 불가"(유효한 P1·P2가 있음)이면 머지하지 않습니다. 판정이 "판정 보류"이거나, 리뷰 job이 실패·취소되었거나, 리뷰한 커밋이 최신 커밋과 다르면 사용자에게 묻습니다. P3만 남아 있으면 머지할 수 있습니다.
 - 머지는 merge commit(`gh pr merge --merge`)으로만 합니다. squash merge는 과제가 금지한 squash에 해당하고, rebase merge는 커밋을 다시 만들어 해시를 바꾸므로 `docs/07-ai-review-log.md`에 적은 커밋 해시가 `main`에서 맞지 않게 됩니다.
 - squash, fixup·autosquash, force push로 이력을 다시 쓰지 않습니다. 리뷰나 CI 실패를 반영한 수정과 AI가 낸 결과를 고친 작업도 같은 PR에 별도 커밋으로 추가합니다.
 
