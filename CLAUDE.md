@@ -19,7 +19,21 @@
 
 ## 기술 스택
 
-- Kotlin, Spring Boot, JPA, RDB를 사용합니다. Spring Boot는 유지보수 중인 버전이어야 하며, 구체적인 버전은 `docs/05-tech-stack.md`에서 정한 값을 따릅니다.
+2026-12-03에 정한 스택입니다. 버전과 근거는 `docs/05-tech-stack.md`를 따릅니다.
+
+| 영역 | 사용 기술 |
+|---|---|
+| 언어와 런타임 | Kotlin 2.4.21, JDK 21(Gradle 툴체인) |
+| 프레임워크 | Spring Boot 4.2.0, Spring Data JPA(Hibernate 7.4) |
+| DB와 스키마 | PostgreSQL 18(`postgres:18.7`), Flyway 마이그레이션, `ddl-auto=validate` |
+| 빌드 | Gradle Kotlin DSL, wrapper 9.9.3 |
+| 테스트 | Kotest 6.2.7, Kotest Arb, Testcontainers |
+| 부하 테스트 | k6(`grafana/k6:2.4.0`) |
+| 관측성 | Micrometer, Prometheus(`prom/prometheus:v3.13.5`) |
+| 로컬 실행 | Docker Compose(Spring Boot Docker Compose 지원) |
+
+- Spring Boot BOM이 관리하는 의존성에는 버전을 적지 않습니다. BOM 밖에 있는 Kotest만 `kotest-bom`으로 고정합니다.
+- Docker 이미지는 `latest`를 쓰지 않고 `docs/05-tech-stack.md`에 적은 태그로 고정합니다. `compose.yaml`과 Testcontainers 설정의 PostgreSQL 태그는 같게 유지합니다.
 - Spring Boot 3 시절의 관용구(`spring-boot-starter-web`, `@MockBean`, `com.fasterxml.jackson.databind` 같은 Jackson 2 패키지 등)를 그대로 쓰지 않습니다. 단, Jackson 3에서도 애너테이션은 `com.fasterxml.jackson.annotation` 패키지를 그대로 씁니다(`docs/05-tech-stack.md` 6.1절). 의존성이나 API를 추가할 때는 선택한 버전의 공식 문서로 확인합니다.
 
 ## 작업 원칙
@@ -49,6 +63,10 @@
 
 - 기능을 구현하거나 고친 뒤에는 관련 테스트를 실행하고 결과를 확인합니다.
 - 과제 정의서 §2의 샘플 14건은 원문 JSON 그대로 테스트 픽스처로 사용합니다.
+- 테스트는 Kotest로 작성하고 JUnit Jupiter 테스트 클래스는 만들지 않습니다. 단위 테스트는 `DescribeSpec`으로 쓰고 Spring 컨텍스트를 띄우지 않습니다. 통합 테스트는 `BehaviorSpec`으로 쓰고 `@SpringBootTest`, Testcontainers 설정 `@Import`, `@ApplyExtension(SpringExtension::class)`를 붙입니다.
+- Testcontainers의 `@Testcontainers`/`@Container`는 JUnit Jupiter 확장이라 Kotest에서 동작하지 않으므로 쓰지 않습니다. 컨테이너는 `@TestConfiguration`의 `@Bean @ServiceConnection`으로 등록합니다.
+- 무작위 테스트 데이터가 필요하면 Kotest Arb(`kotest-property`)를 씁니다.
+- `BehaviorSpec`의 `given`·`when` 본문은 테스트 트랜잭션 밖에서 실행되어 롤백되지 않습니다. 통합 테스트의 데이터 격리는 트랜잭션 롤백에 기대지 않습니다(`docs/05-tech-stack.md` 10.1절).
 
 ## AI 활용 기록
 
