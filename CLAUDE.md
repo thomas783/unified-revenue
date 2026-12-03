@@ -16,7 +16,7 @@
 | `docs/05-tech-stack.md` | 기술 스택과 버전 선택 근거 |
 | `docs/06-submission-and-ai-usage.md` | 제출 요건과 AI 활용 기록 방침 |
 | `docs/07-ai-review-log.md` | AI 결과를 고치거나 버린 기록 |
-| `docs/08-questions-for-practitioners.md` | 현업·채용 담당자에게 확인할 질문과 답이 없을 때의 가정 |
+| `docs/08-questions-for-practitioners.md` | 현업에게 확인할 질문, 답이 없을 때의 가정, 사용자가 정한 항목 |
 
 ## 기술 스택
 
@@ -39,11 +39,11 @@
 
 ## 작업 원칙
 
-- 스펙의 모호한 지점은 임의로 정하지 않습니다. `docs/02-spec-ambiguities.md`와 `docs/03-design-considerations.md`에서 상태가 "결정"인 항목만 구현 근거로 씁니다.
+- 스펙의 모호한 지점은 임의로 정하지 않습니다. `docs/02-spec-ambiguities.md`와 `docs/03-design-considerations.md`에서 상태가 "결정"인 항목만 구현 근거로 씁니다. 상태가 "가정(H-NN)"인 항목은 현업의 답이 오기 전까지 `docs/08-questions-for-practitioners.md`의 해당 질문에 적은 "답이 없을 때의 가정"을 구현 근거로 씁니다(2026-12-03 사용자 지시).
 - 미결정 항목이 구현을 막으면 선택지와 추천안을 정리해 사용자에게 묻습니다. 결정이 나면 해당 문서의 항목 상태와 근거를 바로 갱신합니다.
 - 외부에서 받은 데이터는 보정하거나 추정하지 않고 원문 그대로 저장합니다. 값이 서로 어긋나면 검증 단계에서 드러나게 합니다.
-- 시간대는 `Asia/Seoul`로 명시하고, 현재 시각은 주입할 수 있는 `Clock`으로 읽습니다.
-- `card_number` 같은 민감 필드는 로그, 콘솔, 오류 메시지에 출력하지 않습니다.
+- 시간대는 `Asia/Seoul`로 명시하고, 현재 시각은 주입할 수 있는 `Clock`으로 읽습니다. JVM 기본 시간대와 PostgreSQL 시간대도 `Asia/Seoul`로 맞추고, 시각 컬럼은 `timestamptz`로 둡니다(`docs/03-design-considerations.md` D-09).
+- `card_number`는 저장하지 않습니다(`docs/03-design-considerations.md` D-10). 이 필드를 포함한 민감 필드는 로그, 콘솔, 오류 메시지에도 출력하지 않습니다.
 - 요청받지 않은 기능이나 인프라는 추가하지 않습니다. 필요하다고 판단되면 근거와 함께 먼저 제안합니다.
 
 ## 브랜치, 커밋, PR
