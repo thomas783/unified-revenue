@@ -32,7 +32,7 @@
 | 부하 테스트 | k6(`grafana/k6:2.4.0`) |
 | 관측성 | Micrometer, Prometheus(`prom/prometheus:v3.13.5`) |
 | 로컬 실행 | Docker Compose(Spring Boot Docker Compose 지원) |
-| CI | GitHub Actions(`.github/workflows/ci.yml`, PR과 `main` 푸시마다 `./gradlew build`) |
+| CI | GitHub Actions(`.github/workflows/ci.yml`, PR과 `main` 푸시마다 `./gradlew build`). PR 자동 리뷰는 `.github/workflows/claude-review.yml` |
 
 - Spring Boot BOM이 관리하는 의존성에는 버전을 적지 않습니다. BOM 밖에 있는 Kotest만 `kotest-bom`으로 고정합니다.
 - Docker 이미지는 `latest`를 쓰지 않고 `docs/05-tech-stack.md`에 적은 태그로 고정합니다. `compose.yaml`과 Testcontainers 설정(`src/test/kotlin/.../support/TestcontainersConfiguration.kt`)의 PostgreSQL 태그와 시간대 설정은 같게 유지합니다.
@@ -45,6 +45,7 @@
 - 외부에서 받은 데이터는 보정하거나 추정하지 않고 원문 그대로 저장합니다. 값이 서로 어긋나면 검증 단계에서 드러나게 합니다.
 - 시간대는 `Asia/Seoul`로 명시하고, 현재 시각은 주입할 수 있는 `Clock`으로 읽습니다. JVM 기본 시간대와 PostgreSQL 시간대도 `Asia/Seoul`로 맞추고, 시각 컬럼은 `timestamptz`로 둡니다(`docs/03-design-considerations.md` D-09).
 - `card_number`는 저장하지 않습니다(`docs/03-design-considerations.md` D-10). 이 필드를 포함한 민감 필드는 로그, 콘솔, 오류 메시지에도 출력하지 않습니다.
+- 운영은 인스턴스 여러 개가 하나의 PostgreSQL을 함께 쓰고 수백만 건 규모의 트래픽을 처리한다고 전제합니다(`docs/03-design-considerations.md` D-07). 한 번만 일어나야 하는 처리는 JVM 메모리가 아니라 DB 유일 제약과 원자적 SQL로 보장하고, 대량 처리는 배치로 하며, 주기 작업은 인스턴스끼리 행을 나눠 처리합니다.
 - 요청받지 않은 기능이나 인프라는 추가하지 않습니다. 필요하다고 판단되면 근거와 함께 먼저 제안합니다.
 
 ## 브랜치, 커밋, PR

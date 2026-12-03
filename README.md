@@ -80,7 +80,9 @@ docker run --rm -i \
 
 ```text
 .
-├── .github/workflows/ci.yml   # CI: ./gradlew build
+├── .github/workflows/
+│   ├── ci.yml                 # CI: ./gradlew build
+│   └── claude-review.yml      # PR 자동 리뷰(Claude)
 ├── CLAUDE.md                  # 과제 전용 AI 에이전트 지침
 ├── README.md
 ├── docs/                      # 요구사항, 분석, 설계, 기술 스택, AI 활용 기록

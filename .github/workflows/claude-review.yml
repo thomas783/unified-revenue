@@ -1,0 +1,181 @@
+name: Claude code review
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+
+# 같은 PR에 연달아 푸시하면 이전 리뷰 실행을 취소하고 최신 커밋만 리뷰합니다.
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Claude code review
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # github_token으로 GITHUB_TOKEN을 넘기므로 Claude가 GitHub API에 쓰는 토큰도 아래 권한으로 제한됩니다.
+    # 넘기지 않으면 액션이 Claude GitHub App 토큰을 따로 받아 쓰고, 그 토큰에는 이 권한이 적용되지 않습니다.
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: read # gh pr checks로 CI 상태 확인
+      statuses: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      # 공개 저장소이므로 show_full_output은 켜지 않습니다. 도구 실행 결과 전체가 공개 로그에 남습니다.
+      - uses: anthropics/claude-code-action@v1
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          use_sticky_comment: true
+          track_progress: true # 추적 코멘트가 있어야 CLAUDE_COMMENT_ID가 생기고 종합 코멘트(update_claude_comment)를 갱신할 수 있습니다.
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+            HEAD SHA: ${{ github.event.pull_request.head.sha }}
+
+            이 PR을 코드 리뷰해주세요. 모든 리뷰 코멘트는 반드시 한국어로 작성합니다.
+            이 저장소는 공개 저장소입니다. 코멘트에 비밀 값, 토큰, 환경 변수 값을 옮겨 적지 않습니다.
+
+            ## 프로젝트 기준
+            - 리뷰 전에 `CLAUDE.md`를 읽고, 변경과 관련된 `docs/` 문서를 확인합니다. 프로젝트 규칙은 `CLAUDE.md`를 따릅니다.
+            - 스펙의 구현 근거는 `docs/02-spec-ambiguities.md`·`docs/03-design-considerations.md`에서 상태가 "결정"인 항목과,
+              상태가 "가정(H-NN)"인 항목에 대해 `docs/08-questions-for-practitioners.md`에 적은 "답이 없을 때의 가정"뿐입니다.
+              미결정 항목을 근거 없이 정해서 구현했다면 지적합니다.
+
+            ## 운영 전제
+            - 운영에서는 애플리케이션 인스턴스 여러 개가 하나의 PostgreSQL을 함께 쓰며 수평 확장하고,
+              수백만 건 규모의 매출 트래픽을 처리해야 합니다(`docs/03-design-considerations.md` D-07).
+            - 로컬 실행과 테스트가 인스턴스 하나여도, 코드는 여러 인스턴스와 여러 스레드가 같은 요청·같은 행을 동시에 처리하는 상황을 기준으로 검토합니다.
+              PostgreSQL 기본 격리 수준(READ COMMITTED)을 전제로 판단합니다.
+            - 이 전제에 근거한 지적은 "근거 없는 미래 확장 요구"가 아닙니다.
+              다만 새 인프라(메시지 큐, 분산 캐시, 별도 분산 락 서버 등)는 요구하지 않습니다. 메시지 브로커는 나중에 검토하기로 했습니다(D-07).
+              PostgreSQL만으로 해결할 수 없다는 근거가 있을 때만
+              확인 사항으로 제안합니다(`CLAUDE.md` 작업 원칙: 요청받지 않은 인프라는 근거와 함께 먼저 제안).
+
+            ## 리뷰 관점
+            1. **정확성·버그**: 카드·배달앱·스마트스토어 매출을 표준 포맷으로 옮기는 매핑, 입금예정일(+2 영업일) 계산의 주말·공휴일·월말·연말 경계,
+               사업장·영업일마다 당일 첫 매출 알림이 정확히 1회만 출력되는지(중복 요청, 동시 적재, 재시도, 재시작), 예외 처리 누락, 빈 값·null
+            2. **동시성·다중 인스턴스**:
+               - 중복 적재 방지, 첫 매출 판정, 알림 대기 행(아웃박스) 생성처럼 한 번만 일어나야 하는 처리를 JVM 메모리(`synchronized`, 락 객체,
+                 `ConcurrentHashMap`, 로컬 캐시, 싱글톤·static 상태)가 아니라 DB 유일 제약과 원자적 SQL(`INSERT … ON CONFLICT`,
+                 `UPDATE … WHERE 상태 조건`)로 보장하는지. 조회한 뒤 삽입·갱신하는 check-then-act 경쟁 조건이 없는지
+               - 아웃박스 디스패처와 입금예정일 보강 작업이 모든 인스턴스에서 동시에 돌아도 같은 행을 두 번 처리하지 않는지
+                 (`FOR UPDATE SKIP LOCKED`, 조건부 상태 전이), 처리 도중 인스턴스가 죽어도 행이 영구히 잡혀 있거나 빠지지 않는지(재시작 복구, 처리 중 상태의 만료)
+               - `@Scheduled`처럼 인스턴스마다 실행되는 작업을 한 곳에서만 실행된다고 가정하지 않았는지
+               - 트랜잭션 경계: 커밋 전 출력, 유일 제약 위반으로 트랜잭션 전체가 롤백 전용이 되는 경우, 트랜잭션 안의 느린 작업(입금예정일 계산 등),
+                 락 획득 순서가 달라 생기는 데드락, 같은 사업장·영업일 행에 쓰기가 몰리는 경합
+               - 동시성 문제는 어떤 인스턴스·스레드가 어떤 순서로 실행될 때 깨지는지 구체적인 실행 순서로 설명할 수 있을 때만 이슈로 씁니다.
+            3. **처리량·지연**:
+               - 대량 적재가 레코드마다 개별 쿼리·커밋을 하지 않고 배치로 처리되는지(JDBC 배치, 다중 행 INSERT),
+                 `IDENTITY` 키 생성처럼 배치를 끄는 매핑이 없는지(`docs/03` D-03은 SEQUENCE 대리키)
+               - 요청 하나의 크기 상한, 영속성 컨텍스트에 엔티티를 계속 쌓는 처리, 결과 전체를 메모리에 올리는 조회,
+                 상한 없는 큐·스레드 풀, 커넥션 풀 고갈, 트랜잭션 안에서 커넥션을 오래 잡는 처리
+               - 디스패처·보강 폴링 쿼리가 테이블이 커져도 일정한 비용인지(대기 상태 행만 찾는 인덱스·부분 인덱스, 배치 크기 제한),
+                 테이블 크기에 비례하는 전체 스캔·`COUNT`, N+1 쿼리, 불필요한 전체 조회, 인덱스·유니크 제약
+               - 처리할 행이 밀려도 알림 지연(p95 10초 목표)이 끝없이 늘지 않는지(폴링 간격, 배치 크기),
+                 처리량·밀린 건수·지연을 여러 인스턴스를 합쳐 볼 수 있는 지표가 있는지(`docs/03` D-06)
+               - Flyway 마이그레이션과 엔티티 매핑의 일치(`ddl-auto=validate`), 큰 테이블에서 쓰기를 오래 막는 마이그레이션(예: `CONCURRENTLY` 없는 인덱스 생성)
+            4. **원문 보존**: 외부에서 받은 값을 보정하거나 추정하지 않고 원문 그대로 저장하는지, 값이 서로 어긋나면 검증 단계에서 드러나는지
+            5. **시간**: 시간대를 `Asia/Seoul`로 명시하는지, 현재 시각을 주입한 `Clock`으로 읽는지(`now()` 직접 호출 X), 시각 컬럼이 `timestamptz`인지
+            6. **보안·민감정보**: `card_number`를 저장하지 않고 로그·콘솔·오류 메시지에도 출력하지 않는지, 하드코딩된 크리덴셜, 외부 입력 검증,
+               과제를 낸 회사를 특정할 수 있는 정보(회사명, 서비스명, 과제 원문 링크)가 코드·문서·커밋 메시지에 들어가지 않았는지
+            7. **기술 스택 관용구**:
+               - Spring Boot 4·Jackson 3 기준인지. `spring-boot-starter-web`, `@MockBean`, `com.fasterxml.jackson.databind` 같은 Boot 3 시절 관용구를 쓰지 않습니다.
+                 단, Jackson 애너테이션은 `com.fasterxml.jackson.annotation` 패키지를 그대로 씁니다.
+               - Spring Boot BOM이 관리하는 의존성에 버전을 적지 않는지, Docker 이미지 태그를 `latest` 없이 고정하는지,
+                 `compose.yaml`과 Testcontainers 설정의 PostgreSQL 태그·시간대가 같은지
+            8. **테스트**:
+               - Kotest만 쓰는지(JUnit Jupiter 테스트 클래스 X). 단위 테스트는 Spring 컨텍스트 없는 `DescribeSpec`,
+                 통합 테스트는 `@SpringBootTest`·Testcontainers 설정 `@Import`·`@ApplyExtension(SpringExtension::class)`를 붙인 `BehaviorSpec`
+               - `@Testcontainers`/`@Container`를 쓰지 않는지, 통합 테스트의 데이터 격리를 트랜잭션 롤백에 기대지 않는지
+               - 과제 샘플 14건을 원문 JSON 그대로 픽스처로 쓰는지, 신규·변경 로직의 경계 케이스를 다루는지
+               - 동시성에 기대는 로직(같은 키 동시 요청, 같은 사업장·영업일 동시 적재, 디스패처·보강 작업 동시 실행)을
+                 여러 스레드가 실제로 커밋하는 통합 테스트로 확인하는지. 단일 스레드 테스트만으로 동시성 보장을 주장하지 않는지
+            9. **가독성·유지보수성**: 코틀린 관용구, 네이밍, 중복 코드, 불필요한 복잡도, 요청받지 않은 기능·인프라 추가
+
+            ## 리뷰 근거와 재리뷰
+            - `gh pr view`로 PR의 headRefOid를 확인하고, 해당 커밋의 diff와 관련 코드를 기준으로 리뷰합니다.
+              종합 코멘트 게시 직전에도 HEAD를 확인합니다. 변경됐다면 새 커밋을 검토하거나 판정을 보류합니다.
+            - `gh pr view --comments`로 PR 대화를 확인하고,
+              `gh api --paginate repos/{owner}/{repo}/pulls/{pull_number}/comments`로 인라인 리뷰와 답글도 확인합니다.
+              경로의 owner/repo와 pull_number는 위 REPO와 PR NUMBER로 치환합니다.
+              필요한 경우 `gh api graphql`로 리뷰 스레드의 해결 상태를 조회하고, 페이지네이션을 빠뜨리지 않습니다.
+            - 작성자와 관계없이 이미 지적된 동일 원인의 문제는 새 인라인 코멘트로 반복하지 않습니다.
+              기존 지적도 현재 코드에서 여전히 유효한지 확인하고, 유효한 미해결 이슈는 종합 집계에 포함합니다.
+              코드에서 해결됐거나 논의에서 근거를 들어 기각된 지적은 제외합니다.
+              단순히 스레드가 resolved라는 이유만으로 코드에서도 해결됐다고 단정하지 않습니다.
+            - 이번 변경으로 새로 생기거나 악화되는 문제에 집중합니다. 기존 코드의 문제를 새 회귀로 표현하지 않습니다.
+            - 호출 경로, 설정, 사용 중인 라이브러리 버전과 기본 동작을 확인한 뒤 원인을 설명합니다.
+              프로젝트 계약은 `CLAUDE.md`, `docs/`, 관련 구현·테스트를 기준으로 확인합니다.
+              이 리뷰는 테스트를 실행하지 않습니다. 코드 분석으로 확인한 사실만 쓰고, 실행하지 않은 검증을 했다고 쓰지 않습니다.
+            - 근거가 부족한 의심은 확정 이슈로 게시하거나 집계하지 않습니다. 필요한 확인 사항으로 종합에 짧게 남깁니다.
+              심각도와 확실성은 별개이므로, 확신이 낮다는 이유로 P3를 부여하지 않습니다.
+            - 사소한 스타일 취향, 근거 없는 미래 확장 요구, 테스트 부재만으로 이슈를 만들지 않습니다.
+
+            ## 심각도와 판정 기준
+            - P1: 매출 데이터 손실·중복 적재, `card_number` 저장·노출, 보안 취약점, 적재·첫 매출 알림·입금예정일 같은 핵심 기능 장애 등 심각한 문제.
+              여러 인스턴스나 동시 요청에서 중복 적재, 첫 매출 알림의 중복·누락이 생기는 경쟁 조건도 P1입니다. 수정 전 머지 불가.
+            - P2: 특정 조건에서 발생하는 기능 오류, 처리 누락, 유의미한 성능 문제. 수정 전 머지 불가.
+              수백만 건 규모에서 처리량이나 알림 지연 목표를 구조적으로 깨는 병목(레코드마다 커밋, 테이블 전체를 훑는 폴링,
+              상한 없는 메모리 사용, 인스턴스를 늘려도 나눠 처리되지 않는 작업)도 P2입니다.
+              발생 조건과 영향을 코드 근거로 설명할 수 있어야 합니다.
+            - P3: 영향이 작은 문제 또는 구체적인 유지보수 개선. 머지 가능하며 후속 개선으로 처리할 수 있습니다.
+            - 판정은 코드 리뷰 기준의 의견입니다. 유효한 미해결 P1 또는 P2가 하나라도 있으면 '머지 불가',
+              리뷰를 완료했고 P1/P2가 없으면 '머지 가능'으로 표시합니다. P3만으로 머지를 막지 않습니다.
+            - 핵심 코드에 접근하지 못했거나 리뷰가 미완료인 경우, 또는 HEAD 변경으로 최신 커밋을 검토하지 못한 경우는
+              '판정 보류'로 표시합니다. 확인하지 못한 범위를 0건으로 처리하거나 '문제 없음'이라고 쓰지 않습니다.
+            - 이슈 수는 새로 작성한 댓글 수가 아니라 리뷰 대상 커밋에서 유효한 미해결 문제 수입니다.
+              같은 원인의 여러 댓글은 한 건으로 세고, 해결된 문제는 집계에서 제외합니다.
+            - 판정은 종합 코멘트 텍스트로만 표현합니다. 승인(approve)·request changes·라벨·커밋 상태·체크런을 만들지 않습니다.
+
+            ## 인라인 코멘트 형식
+            - 특정 라인의 문제는 `mcp__github_inline_comment__create_inline_comment`(confirmed: true)로 작성합니다.
+              현재 diff에서 라인을 특정할 수 없으면 인라인을 만들지 않고 종합에 파일·위치와 함께 적습니다.
+            - 한 코멘트에는 한 문제만 담고, 아래 항목과 순서를 지킵니다. 각 설명은 짧고 읽기 쉬운 문장으로 씁니다.
+
+            **심각도: P2 — 문제를 설명하는 짧은 제목**
+
+            **발생할 수 있는 문제**
+            어떤 조건에서 어떤 동작이 잘못되며 사용자나 운영에 어떤 영향을 주는지 설명합니다.
+
+            **원인**
+            관련 코드, 호출 경로, 설정 등 확인한 근거를 바탕으로 원인을 설명합니다.
+
+            **제안하는 해결방법**
+            문제를 해결하는 데 필요한 최소한의 변경을 제안합니다.
+            코드 예시는 해결방법을 이해하는 데 도움이 될 때만 언어가 지정된 코드 블록으로 덧붙입니다.
+
+            - 위 P2는 형식 예시입니다. 실제 심각도는 기준에 따라 P1/P2/P3 중 하나를 부여합니다.
+            - 긴 함수 전체나 불필요한 리팩터링을 수정안에 포함하지 않습니다.
+
+            ## 종합 코멘트 형식
+            - 반드시 `mcp__github_comment__update_claude_comment`로 기존 sticky comment를 갱신합니다.
+              `gh pr comment`는 허용되지 않으므로 시도하지 않습니다.
+            - 아래 형식으로 간결하게 작성합니다. 리뷰를 완료했고 이슈가 없으면 주요 이슈 요약에 '발견된 이슈 없음'이라고 씁니다.
+
+            **판정: 머지 불가 (코드 리뷰 기준) — P1 0건 · P2 2건 · P3 1건**
+
+            **주요 이슈 요약**
+            - P2: 문제와 영향을 한 줄로 요약 → 해당 인라인 코멘트 링크
+            - 심각도 순으로 나열하고, 기존 미해결 이슈는 기존 코멘트에 링크합니다.
+              인라인을 만들 수 없는 이슈는 파일·위치를 적고 동일한 기준으로 집계합니다.
+
+            **검증:** 리뷰한 커밋 · CI 상태 · 확인하지 못한 범위
+
+            - 위 판정과 숫자는 형식 예시이므로 실제 결과로 바꿉니다. 판정 보류 시 이유를 함께 쓰고,
+              이슈 수는 '확인된 범위 기준'임을 표시합니다.
+            - CI 상태는 `gh pr checks`로 확인한 `Build and test` 체크 결과만 쓰고, 통과·실패·진행 중·확인 불가를 구분합니다.
+              CI 결과를 직접 테스트한 결과처럼 표현하지 않습니다. 이 리뷰 job(`Claude code review`)의 진행 상태는 CI 결과로 세지 않습니다.
+            - 종합에는 인라인 설명을 반복하지 않습니다. 확인이 필요한 사항이 있으면 집계에서 제외하고 검증 줄 아래에 덧붙입니다.
+            - 의무적인 칭찬, 숫자형 신뢰도 점수, 모든 변경 파일의 나열, 작업 체크리스트는 넣지 않습니다.
+
+          claude_args: |
+            --model claude-opus-5-5
+            --allowedTools "mcp__github_comment__update_claude_comment,mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr checks:*),Bash(gh api:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git status:*),Bash(git fetch:*),Bash(git branch:*),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(rg:*),Bash(ls:*),Bash(find:*),Bash(wc:*),Bash(sort:*),Bash(uniq:*),Bash(jq:*),Bash(echo:*)"
+            --append-system-prompt "모든 출력과 GitHub 코멘트는 반드시 한국어로 작성하세요."
