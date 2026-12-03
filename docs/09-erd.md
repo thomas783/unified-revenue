@@ -42,6 +42,7 @@ erDiagram
         varchar deposit_status "PENDING, DONE, FAILED, WAITING_CALENDAR"
         date deposit_date "보강 전 NULL"
         int deposit_attempts
+        int deposit_waiting_year "WAITING_CALENDAR일 때"
         timestamptz deposit_calculated_at
     }
 
@@ -61,6 +62,7 @@ erDiagram
         varchar deposit_status "PENDING, DONE, FAILED, WAITING_CALENDAR"
         date deposit_date "차감 예정일"
         int deposit_attempts
+        int deposit_waiting_year "WAITING_CALENDAR일 때"
         timestamptz deposit_calculated_at
     }
 
@@ -107,6 +109,7 @@ erDiagram
 | `deposit_status` | `varchar(20)` | N | PENDING(기본값), DONE, FAILED(D-01), WAITING_CALENDAR(계산에 필요한 연도의 공휴일 데이터가 아직 없음, E-11) |
 | `deposit_date` | `date` | Y | 입금예정일. 보강 전에는 NULL입니다. |
 | `deposit_attempts` | `int` | N | 보강 시도 횟수(기본값 0). 상한을 넘으면 FAILED로 둡니다. |
+| `deposit_waiting_year` | `int` | Y | WAITING_CALENDAR일 때, 공휴일 데이터가 없어 계산하지 못한 연도. 다른 상태에서는 NULL입니다(E-11). |
 | `deposit_calculated_at` | `timestamptz` | Y | 입금예정일을 채운 시각(D-06) |
 
 `status` 컬럼은 두지 않습니다. 이 테이블의 행은 모두 승인이기 때문입니다(E-9). 행은 저장한 뒤 입금예정일 보강 컬럼만 바뀝니다.
@@ -119,7 +122,7 @@ erDiagram
 | `claim_type` | `varchar(20)` | N | CANCEL. 지금은 취소 하나뿐이고, 부분 취소나 반품 같은 종류가 생기면 값을 추가합니다. |
 | `business_id` ~ `raw_payload` | | | `revenue`와 같은 공통 필드와 원문입니다. 값은 취소 레코드에 들어 있는 그대로입니다(예: `transacted_at`은 취소 레코드가 준 시각). |
 | `received_at`, `created_at` | `timestamptz` | N | `revenue`와 같은 뜻 |
-| `deposit_status` ~ `deposit_calculated_at` | | | `revenue`와 같은 보강 컬럼. `deposit_date`는 차감(상계) 예정일로 해석합니다(S-08). |
+| `deposit_status` ~ `deposit_calculated_at` | | | `revenue`와 같은 보강 컬럼(`deposit_waiting_year` 포함). `deposit_date`는 차감(상계) 예정일로 해석합니다(S-08). |
 
 원거래와는 외래 키 없이 (source, source_txn_id)로 연결합니다. 취소가 승인보다 먼저 오거나, 원거래가 끝내 오지 않을 수 있기 때문입니다. 샘플의 취소 3건(50002, B2KX9900187, CE20261127002)은 모두 짝이 되는 승인이 없습니다.
 
@@ -178,7 +181,7 @@ erDiagram
 | `revenue` | `ix_revenue_deposit_pending` | (`id`) WHERE `deposit_status` = 'PENDING' | 보강을 기다리는 행만 담는 부분 인덱스. 보강이 끝난 행이 쌓여도 크기가 늘지 않습니다. |
 | `revenue_claim` | `uk_revenue_claim_source_txn_type` | UNIQUE (`source`, `source_txn_id`, `claim_type`) | 같은 취소의 중복 적재 방지. 승인 저장 때 같은 키의 클레임이 있는지 찾는 데에도 씁니다. |
 | `revenue_claim` | `ix_revenue_claim_deposit_pending` | (`id`) WHERE `deposit_status` = 'PENDING' | 클레임의 보강 대기 행 |
-| `revenue`, `revenue_claim` | `ix_*_deposit_waiting_calendar` | (`id`) WHERE `deposit_status` = 'WAITING_CALENDAR' | 공휴일 데이터를 넣는 마이그레이션이 다시 대기열로 돌릴 행을 찾는 부분 인덱스(E-11) |
+| `revenue`, `revenue_claim` | `ix_*_deposit_waiting_calendar` | (`deposit_waiting_year`, `id`) WHERE `deposit_status` = 'WAITING_CALENDAR' | 공휴일 데이터가 생긴 연도의 대기 행만 골라 다시 대기열로 돌리는 부분 인덱스(E-11) |
 | `first_sale_notification` | `uk_first_sale_business_date` | UNIQUE (`business_id`, `business_date`) | 사업장·영업일마다 대기 행 하나. 동시 요청과 재전송에서 알림 중복을 막습니다. |
 | `first_sale_notification` | `ix_first_sale_unprinted` | (`id`) WHERE `printed_at` IS NULL | 출력을 기다리는 행만 담는 부분 인덱스 |
 | `first_sale_notification` | FK | `revenue_id` → `revenue.id` | |
@@ -200,7 +203,8 @@ erDiagram
    - 출력하고 커밋하기 전에 프로세스가 멈추면 행 잠금이 풀리고 `printed_at`은 NULL로 남아, 다른 인스턴스가 다시 출력합니다. 이 구간에서만 중복 출력이 생길 수 있습니다(D-02).
 3. 입금예정일 보강 스케줄러(D-01)
    - 두 테이블 각각에서 `SELECT id, business_date … WHERE deposit_status = 'PENDING' ORDER BY id LIMIT :n FOR UPDATE SKIP LOCKED`로 가져와 `holiday`를 참고해 계산한 뒤 `deposit_date`, `deposit_status`, `deposit_calculated_at`을 채웁니다.
-   - 계산은 기준일 다음 날부터 입금예정일이 정해질 때까지 날짜를 하루씩 넘깁니다. 이 구간이 공휴일 데이터가 없는 연도에 닿으면 `deposit_date`를 채우지 않고 `deposit_status`를 WAITING_CALENDAR로 바꾸며, 로그와 지표로 드러냅니다(E-11). 이 행들은 PENDING 부분 인덱스에서 빠지므로, 다음 조회에서 대기열 맨 앞을 막지 않습니다. 그 연도의 공휴일을 넣는 마이그레이션이 `UPDATE … SET deposit_status = 'PENDING' WHERE deposit_status = 'WAITING_CALENDAR'`로 다시 대기열에 넣습니다.
+   - 계산은 기준일 다음 날부터 입금예정일이 정해질 때까지 날짜를 하루씩 넘깁니다. 이 구간이 공휴일 데이터가 없는 연도에 닿으면 `deposit_date`를 채우지 않고 `deposit_status`를 WAITING_CALENDAR로 바꾸며, 로그와 지표로 드러냅니다(E-11). 이때 데이터가 없던 연도를 `deposit_waiting_year`에 적습니다. 이 행들은 PENDING 부분 인덱스에서 빠지므로, 다음 조회에서 대기열 맨 앞을 막지 않습니다.
+   - 보강 스케줄러는 주기마다 공휴일이 적재된 연도 목록(`SELECT DISTINCT EXTRACT(YEAR FROM holiday_date) FROM holiday`)을 읽고, `deposit_waiting_year`가 그 목록에 든 대기 행만 `ORDER BY id LIMIT :n FOR UPDATE SKIP LOCKED`로 골라 PENDING으로 되돌립니다. 되돌리는 일을 공휴일 마이그레이션에 한 번 맡기지 않고 주기 작업으로 두므로, 롤링 배포 중 마이그레이션과 동시에 대기 상태가 된 행도 다음 주기에 돌아옵니다. 데이터가 여전히 없는 연도의 행은 조회되지 않아 다른 행을 막지 않습니다.
 4. 지연 측정(S-01, D-06)
    - "적재 완료 → 콘솔 출력" 지연은 `first_sale_notification.printed_at − revenue.created_at`입니다. 추론: PostgreSQL의 `now()`는 트랜잭션 시작 시각이므로, `created_at`은 `clock_timestamp()`로 채워 실제 저장 시각에 가깝게 합니다. 커밋 시각과의 차이는 같은 트랜잭션의 남은 작업 시간뿐입니다.
 
@@ -222,4 +226,4 @@ D-07의 예시처럼 하루 매출이 500만 건이라고 가정하면, `revenue
 | E-8 | 같은 키, 같은 종류인데 내용이 다른 재전송 | A. 저장하지 않고 응답, 로그, 지표로만 드러냄: 단순합니다. 이 경우의 원문은 남지 않으며 README에 밝힙니다. B. 충돌 테이블에 원문을 남김: 원문 보존을 예외 없이 지키지만 테이블이 늡니다. | A | 결정: A(사용자, 2026-12-03) |
 | E-9 | `revenue.status` 컬럼 | A. 뺌: 이 테이블에는 승인만 들어가므로 값이 항상 APPROVED입니다. B. 유지: 표준 포맷 필드를 그대로 두지만, 값이 하나뿐이고 취소만 있는 거래는 나타내지 못합니다. 현재 상태를 담으려고 갱신하면 INSERT만 하는 적재의 이점을 잃습니다. | A | 결정: A(사용자, 2026-12-03) |
 | E-10 | APPROVED, CANCELED가 아닌 `status`(예: 승인 대기) | A. 받지 않음: 그 레코드만 INVALID로 응답하고 지표로 셉니다. 의미를 모르는 상태를 추측해 저장하지 않습니다. B. 원문만 보관: 나중에 같은 키로 승인이 오면 상태 전이가 필요해집니다. C. 상태 이벤트 모델((source, source_txn_id, status)마다 한 행)로 일반화: 어떤 상태든 받지만 "같은 거래 = 한 행"이 바뀝니다. | A. 원천의 세부 상태(`card_status`, `settle_type`)는 `raw_payload`에 남습니다. 새 상태를 지원하려면 의미를 정한 뒤, 매출이면 `revenue`, 클레임이면 `claim_type`을 추가합니다. | 결정: A(사용자, 2026-12-03). 일단 단순하게 갑니다. |
-| E-11 | 공휴일 데이터가 없는 연도에 닿는 입금예정일 계산 | A. 없는 날을 영업일로 보고 계산: 틀린 값이 오류 없이 DONE으로 저장됩니다. B. 계산하지 않고 WAITING_CALENDAR로 둠: 보정·추정하지 않는 원칙과 맞습니다. 폴링 인덱스에서 빠져 다른 행을 막지 않고, 공휴일 마이그레이션이 다시 대기열로 돌립니다. 상태 값이 하나 늡니다. C. PENDING으로 두고 다시 시도: 상태는 늘지 않지만, `ORDER BY id LIMIT n` 조회에서 계산할 수 없는 행이 매번 대기열 맨 앞에 잡혀 뒤의 행을 막습니다. D. FAILED로 둠: 실패 행과 섞여, 공휴일을 넣은 뒤 어떤 행을 다시 돌릴지 가리기 어렵습니다. | B | 결정: B(PR #7 리뷰 P2 반영, 2026-12-03). 리뷰는 C도 함께 제안했지만, 대기열이 막히는 문제 때문에 B를 택했습니다. |
+| E-11 | 공휴일 데이터가 없는 연도에 닿는 입금예정일 계산 | A. 없는 날을 영업일로 보고 계산: 틀린 값이 오류 없이 DONE으로 저장됩니다. B. 계산하지 않고 WAITING_CALENDAR와 없던 연도를 적어 둠: 보정·추정하지 않는 원칙과 맞습니다. 폴링 인덱스에서 빠져 다른 행을 막지 않고, 보강 스케줄러가 주기마다 공휴일이 생긴 연도의 행만 다시 대기열로 돌립니다. 상태 값과 컬럼이 하나씩 늡니다. C. PENDING으로 두고 다시 시도: 상태는 늘지 않지만, `ORDER BY id LIMIT n` 조회에서 계산할 수 없는 행이 매번 대기열 맨 앞에 잡혀 뒤의 행을 막습니다. D. FAILED로 둠: 실패 행과 섞여, 공휴일을 넣은 뒤 어떤 행을 다시 돌릴지 가리기 어렵습니다. | B | 결정: B(PR #7 리뷰 P2 반영, 2026-12-03). 리뷰는 C도 함께 제안했지만, 대기열이 막히는 문제 때문에 B를 택했습니다. 처음에는 공휴일 마이그레이션의 한 번짜리 `UPDATE`로 되돌리게 했으나, 그 `UPDATE`와 동시에 대기 상태가 된 행을 놓친다는 2차 리뷰 지적에 따라 주기 작업으로 바꿨습니다. |
