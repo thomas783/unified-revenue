@@ -4,7 +4,7 @@
 
 ## 현재 상태 (2026-12-03)
 
-- 프로젝트 골격(Gradle 프로젝트, `compose.yaml`, 스모크 테스트, GitHub Actions CI)을 추가했습니다. 적재 API, 첫 매출 알림, 입금예정일 같은 기능 코드와 Flyway 마이그레이션은 아직 없습니다.
+- 프로젝트 골격(Gradle 프로젝트, `compose.yaml`, 스모크 테스트, GitHub Actions CI)을 추가했습니다. 첫 Flyway 마이그레이션(스키마, 2026·2027년 공휴일)도 추가했습니다. 적재 API, 첫 매출 알림, 입금예정일 같은 기능 코드는 아직 없습니다.
 - 기술 스택([docs/05-tech-stack.md](./docs/05-tech-stack.md))과 설계 쟁점([docs/03](./docs/03-design-considerations.md))은 대부분 정했습니다. 스펙 해석([docs/02](./docs/02-spec-ambiguities.md))은 현업 답변을 받은 뒤 남은 항목까지 결정했고, 주요 선택과 이유는 아래 "주요 선택" 절에 있습니다.
 - "(예정)"이 붙은 파일과 디렉터리는 아직 없습니다.
 
@@ -62,7 +62,8 @@ Gradle, PostgreSQL, Prometheus, k6는 따로 설치하지 않아도 됩니다.
 ```
 
 - Spring Boot의 Docker Compose 지원이 `compose.yaml`의 PostgreSQL과 Prometheus 컨테이너를 띄우고, DB 접속 정보를 애플리케이션에 자동으로 연결합니다.
-- 애플리케이션이 시작할 때 Flyway가 `src/main/resources/db/migration`(예정)의 마이그레이션을 적용하고, Hibernate가 엔티티와 스키마가 맞는지 검증합니다(`ddl-auto=validate`). 아직 마이그레이션이 없으므로 지금은 Flyway가 "No migrations found" 경고를 냅니다.
+- 애플리케이션이 시작할 때 Flyway가 `src/main/resources/db/migration`의 마이그레이션(스키마와 공휴일)을 적용하고, Hibernate가 엔티티와 스키마가 맞는지 검증합니다(`ddl-auto=validate`).
+- `bootRun`은 `local` 프로파일로 실행됩니다. 이 프로파일에서는 `src/main/resources/db/seed`의 과제 샘플 사업장(상호명 세 건)도 함께 넣습니다. 운영에는 사업장 테이블이 이미 채워져 있다고 가정하므로, 샘플 데이터는 운영 마이그레이션 위치에 두지 않았습니다([docs/09](./docs/09-erd.md) E-6).
 - 시간대는 모두 KST입니다. 애플리케이션은 시작할 때 JVM 기본 시간대를 `Asia/Seoul`로 바꾸고, PostgreSQL 컨테이너도 `timezone=Asia/Seoul`로 뜹니다([docs/03](./docs/03-design-considerations.md) D-09).
 - DB에 직접 접속하려면 `docker compose exec postgres psql -U revenue -d revenue`를 실행합니다. PostgreSQL의 호스트 포트는 실행할 때마다 임의로 정해집니다.
 - 애플리케이션을 멈추면(`Ctrl+C`) 컨테이너도 멈춥니다(`docker compose stop`). 컨테이너까지 지우려면 `docker compose down`을 실행합니다.
@@ -82,7 +83,8 @@ Gradle, PostgreSQL, Prometheus, k6는 따로 설치하지 않아도 됩니다.
 
 - 단위 테스트는 Kotest `DescribeSpec`, 통합 테스트는 Kotest `BehaviorSpec`으로 작성합니다.
 - 통합 테스트는 Testcontainers로 `postgres:18.7` 컨테이너를 `timezone=Asia/Seoul`로 띄우므로 Docker가 켜져 있어야 합니다. 테스트 JVM은 `-Duser.timezone=Asia/Seoul`로 실행합니다.
-- 지금 있는 테스트는 스모크 테스트 두 개입니다. `TimeConfigSpec`(단위)은 Clock의 시간대를, `ApplicationSmokeSpec`(통합)은 컨텍스트 로딩, JVM·DB 세션 시간대, actuator 엔드포인트를 확인합니다.
+- 테스트도 `local` 프로파일로 실행되어 샘플 사업장이 들어갑니다.
+- 지금 있는 테스트는 세 개입니다. `TimeConfigSpec`(단위)은 Clock의 시간대를, `ApplicationSmokeSpec`(통합)은 컨텍스트 로딩, JVM·DB 세션 시간대, actuator 엔드포인트를, `SchemaSpec`(통합)은 마이그레이션 적용 이력, 공휴일, 샘플 사업장, 유일·CHECK 제약, 부분 인덱스를 확인합니다.
 - 과제 정의서 §2의 샘플 14건은 원문 JSON 그대로 테스트 픽스처로 씁니다.
 - 스펙 하나만 실행하려면 `./gradlew test --tests '*스펙이름*'`처럼 필터를 줍니다.
 
@@ -117,8 +119,9 @@ docker run --rm -i \
 ├── load-test/                 # (예정) k6 스크립트
 └── src/
     ├── main/kotlin/           # 애플리케이션 코드
-    ├── main/resources/        # application.yaml
-    ├── main/resources/db/migration/  # (예정) Flyway 마이그레이션 = 제출 스키마
+    ├── main/resources/        # application.yaml, application-local.yaml
+    ├── main/resources/db/migration/  # Flyway 마이그레이션 = 제출 스키마(V1 스키마, V2 공휴일)
+    ├── main/resources/db/seed/       # 로컬·테스트 전용 샘플 사업장
     ├── test/kotlin/           # Kotest 스펙
     └── test/resources/        # (예정) §2 샘플 JSON 픽스처
 ```
