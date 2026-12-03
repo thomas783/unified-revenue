@@ -32,9 +32,10 @@
 | 부하 테스트 | k6(`grafana/k6:2.4.0`) |
 | 관측성 | Micrometer, Prometheus(`prom/prometheus:v3.13.5`) |
 | 로컬 실행 | Docker Compose(Spring Boot Docker Compose 지원) |
+| CI | GitHub Actions(`.github/workflows/ci.yml`, PR과 `main` 푸시마다 `./gradlew build`) |
 
 - Spring Boot BOM이 관리하는 의존성에는 버전을 적지 않습니다. BOM 밖에 있는 Kotest만 `kotest-bom`으로 고정합니다.
-- Docker 이미지는 `latest`를 쓰지 않고 `docs/05-tech-stack.md`에 적은 태그로 고정합니다. `compose.yaml`과 Testcontainers 설정의 PostgreSQL 태그는 같게 유지합니다.
+- Docker 이미지는 `latest`를 쓰지 않고 `docs/05-tech-stack.md`에 적은 태그로 고정합니다. `compose.yaml`과 Testcontainers 설정(`src/test/kotlin/.../support/TestcontainersConfiguration.kt`)의 PostgreSQL 태그와 시간대 설정은 같게 유지합니다.
 - Spring Boot 3 시절의 관용구(`spring-boot-starter-web`, `@MockBean`, `com.fasterxml.jackson.databind` 같은 Jackson 2 패키지 등)를 그대로 쓰지 않습니다. 단, Jackson 3에서도 애너테이션은 `com.fasterxml.jackson.annotation` 패키지를 그대로 씁니다(`docs/05-tech-stack.md` 6.1절). 의존성이나 API를 추가할 때는 선택한 버전의 공식 문서로 확인합니다.
 
 ## 작업 원칙
@@ -54,7 +55,7 @@
 - 커밋은 원자적으로 나눕니다. 커밋 하나에는 논리적인 변경 하나만 담고, 각 커밋이 컴파일되는 상태를 유지합니다.
 - 커밋 메시지는 `<type>: <영어 명령형 요약>` 형식으로 씁니다. type은 `feat`, `fix`, `docs`, `test`, `refactor`, `build`, `ci`, `chore` 가운데 하나입니다.
 - 커밋, 브랜치 푸시, PR 생성은 사용자가 명시적으로 지시할 때만 합니다. 작업이 끝나도 자동으로 커밋하지 않고, 변경을 작업 트리에 둔 채 보고합니다(2026-12-03 사용자 지시). 지시를 받으면 위 규칙대로 커밋을 나눠 만듭니다. PR 본문에는 변경 내용, 관련 문서 항목(S-xx, D-xx 등), 검증 방법과 결과를 적습니다.
-- 머지하기 직전에 `gh pr checks`로 CI 체크가 모두 통과했는지 직접 확인하고, 모두 통과했으면 머지합니다. 체크가 실패했거나 진행 중이면 머지하지 않습니다. 체크가 하나도 없으면 통과로 보지 않고 사용자에게 묻습니다.
+- CI 체크는 GitHub Actions의 `Build and test` job입니다(`docs/05-tech-stack.md` 16절). 머지하기 직전에 `gh pr checks`로 CI 체크가 모두 통과했는지 직접 확인하고, 모두 통과했으면 머지합니다. 체크가 실패했거나 진행 중이면 머지하지 않습니다. 체크가 하나도 없으면 통과로 보지 않고 사용자에게 묻습니다.
 - 머지는 merge commit(`gh pr merge --merge`)으로만 합니다. squash merge는 과제가 금지한 squash에 해당하고, rebase merge는 커밋을 다시 만들어 해시를 바꾸므로 `docs/07-ai-review-log.md`에 적은 커밋 해시가 `main`에서 맞지 않게 됩니다.
 - squash, fixup·autosquash, force push로 이력을 다시 쓰지 않습니다. 리뷰나 CI 실패를 반영한 수정과 AI가 낸 결과를 고친 작업도 같은 PR에 별도 커밋으로 추가합니다.
 

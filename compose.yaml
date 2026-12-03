@@ -1,0 +1,30 @@
+services:
+  postgres:
+    image: 'postgres:18.7'
+    environment:
+      - 'POSTGRES_DB=revenue'
+      - 'POSTGRES_USER=revenue'
+      - 'POSTGRES_PASSWORD=revenue'
+      - 'TZ=Asia/Seoul'
+    command: ['postgres', '-c', 'timezone=Asia/Seoul', '-c', 'log_timezone=Asia/Seoul']
+    ports:
+      - '5432'
+    volumes:
+      - 'postgres-data:/var/lib/postgresql'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U revenue -d revenue']
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  prometheus:
+    image: 'prom/prometheus:v3.13.5'
+    ports:
+      - '9090:9090'
+    volumes:
+      - './prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro'
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+
+volumes:
+  postgres-data:
