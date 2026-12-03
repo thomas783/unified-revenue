@@ -1,0 +1,53 @@
+[
+  {
+    "business_id": 1001,
+    "revenue_type": "DELIVERY_APP",
+    "source": "BAEMIN",
+    "source_txn_id": "B2KX9900123",
+    "status": "APPROVED",
+    "amount": 26000,
+    "transacted_at": "2026-11-27T11:02:31+09:00",
+    "business_date": "2026-11-27",
+    "order_number": "B2KX9900123",
+    "order_amount": 23000,
+    "delivery_tip": 3000,
+    "small_order_fee": 0,
+    "payment_method": "BARO",
+    "service_type": "BAEMIN",
+    "shop_name": "맛집식당"
+  },
+  {
+    "business_id": 1001,
+    "revenue_type": "DELIVERY_APP",
+    "source": "BAEMIN",
+    "source_txn_id": "B2KX9900187",
+    "status": "CANCELED",
+    "amount": 21000,
+    "transacted_at": "2026-11-27T11:40:12+09:00",
+    "business_date": "2026-11-27",
+    "order_number": "B2KX9900187",
+    "order_amount": 18000,
+    "delivery_tip": 3000,
+    "small_order_fee": 0,
+    "payment_method": "BARO",
+    "service_type": "BAEMIN",
+    "shop_name": "맛집식당"
+  },
+  {
+    "business_id": 1002,
+    "revenue_type": "DELIVERY_APP",
+    "source": "BAEMIN",
+    "source_txn_id": "T2KX9900201",
+    "status": "APPROVED",
+    "amount": 13000,
+    "transacted_at": "2026-11-27T10:15:47+09:00",
+    "business_date": "2026-11-27",
+    "order_number": "T2KX9900201",
+    "order_amount": 12000,
+    "delivery_tip": 2000,
+    "small_order_fee": 1000,
+    "payment_method": "MEET",
+    "service_type": "BAERA",
+    "shop_name": "동네분식"
+  }
+]

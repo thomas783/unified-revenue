@@ -478,6 +478,8 @@
 
 결정(2026-12-03, 사용자): A. source별 표시 이름을 코드의 enum 한곳에 두고, 매핑이 없으면 source 코드를 그대로 표시합니다(C). 이름은 신한카드, KB국민카드, 현대카드, BC카드, 배달의민족, 쿠팡이츠, 요기요, 네이버 스마트스토어이고, BAERA도 배달의민족으로 표시합니다. KB, HYUNDAI, BC의 이름은 가정이라고 README에 적습니다.
 
+구현(2026-12-03, 사용자): `ChannelName`을 sealed interface로 두고, revenue_type마다 enum(`Card`, `DeliveryApp`, `OnlineShopping`)을 하나씩 두어 source를 revenue_type 아래로 묶습니다. 표시 이름은 source만으로 찾고, 매핑이 없으면 코드를 그대로 보여 줍니다. BAERA는 source가 아니라 배달의민족 레코드의 `service_type` 값이고 source는 `BAEMIN`이므로 따로 매핑하지 않아도 배달의민족으로 표시됩니다. 처음 구현은 이 결정과 달리 enum이 아닌 `Map`이었습니다([07](./07-ai-review-log.md) R-029).
+
 상태: 결정
 
 ### S-15 메시지 템플릿의 세부 형식

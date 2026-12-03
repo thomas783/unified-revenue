@@ -1,0 +1,38 @@
+[
+  {
+    "business_id": 1001,
+    "revenue_type": "DELIVERY_APP",
+    "source": "COUPANG_EATS",
+    "source_txn_id": "CE20261127001",
+    "status": "APPROVED",
+    "amount": 21000,
+    "transacted_at": "2026-11-27T10:58:09+09:00",
+    "business_date": "2026-11-27",
+    "shop_id": 301,
+    "order_number": "CE20261127001",
+    "order_amount": 21000,
+    "delivery_tip": 2500,
+    "payment": 18500,
+    "paid_at": "2026-12-02",
+    "payment_method": "신용카드",
+    "shop_name": "맛집식당"
+  },
+  {
+    "business_id": 1002,
+    "revenue_type": "DELIVERY_APP",
+    "source": "COUPANG_EATS",
+    "source_txn_id": "CE20261127002",
+    "status": "CANCELED",
+    "amount": 15000,
+    "transacted_at": "2026-11-27T13:21:55+09:00",
+    "business_date": "2026-11-27",
+    "shop_id": 302,
+    "order_number": "CE20261127002",
+    "order_amount": 15000,
+    "delivery_tip": 0,
+    "payment": 0,
+    "paid_at": "2026-12-02",
+    "payment_method": "신용카드",
+    "shop_name": "동네분식"
+  }
+]

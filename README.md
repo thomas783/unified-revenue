@@ -4,7 +4,7 @@
 
 ## 현재 상태 (2026-12-03)
 
-- 프로젝트 골격(Gradle 프로젝트, `compose.yaml`, 스모크 테스트, GitHub Actions CI)을 추가했습니다. 첫 Flyway 마이그레이션(스키마, 2026·2027년 공휴일)도 추가했습니다. 적재 API, 첫 매출 알림, 입금예정일 같은 기능 코드는 아직 없습니다.
+- 프로젝트 골격(Gradle 프로젝트, `compose.yaml`, 스모크 테스트, GitHub Actions CI)을 추가했습니다. 첫 Flyway 마이그레이션(스키마, 2026·2027년 공휴일)도 추가했습니다. 적재 API(`POST /api/v1/revenues`)를 추가했습니다. 알림 대기 행을 콘솔에 출력하는 디스패처와 입금예정일을 채우는 스케줄러는 아직 없습니다.
 - 기술 스택([docs/05-tech-stack.md](./docs/05-tech-stack.md))과 설계 쟁점([docs/03](./docs/03-design-considerations.md))은 대부분 정했습니다. 스펙 해석([docs/02](./docs/02-spec-ambiguities.md))은 현업 답변을 받은 뒤 남은 항목까지 결정했고, 주요 선택과 이유는 아래 "주요 선택" 절에 있습니다.
 - "(예정)"이 붙은 파일과 디렉터리는 아직 없습니다.
 
@@ -70,10 +70,54 @@ Gradle, PostgreSQL, Prometheus, k6는 따로 설치하지 않아도 됩니다.
 
 | 주소 | 내용 |
 |---|---|
-| http://localhost:8080 | 애플리케이션. API 명세는 적재 API를 구현한 뒤 이 README에 추가합니다([docs/03](./docs/03-design-considerations.md) D-05). |
+| http://localhost:8080 | 애플리케이션. API는 아래 "적재 API" 절에 있습니다. |
 | http://localhost:8080/actuator/health | 상태 확인 |
 | http://localhost:8080/actuator/prometheus | Micrometer 지표(Prometheus 형식) |
 | http://localhost:9090 | Prometheus. `prometheus/prometheus.yml` 설정에 따라 `/actuator/prometheus`에서 애플리케이션 지표를 5초 간격으로 수집합니다. |
+
+## 적재 API
+
+### `POST /api/v1/revenues`
+
+과제 정의서 §2의 표준 포맷 매출 레코드(승인과 취소)를 JSON 배열로 받아 적재합니다. 채널이 섞여 있어도 됩니다([docs/03](./docs/03-design-considerations.md) D-05).
+
+```bash
+curl -X POST http://localhost:8080/api/v1/revenues \
+  -H 'Content-Type: application/json' \
+  -d '[{"business_id": 1001, "revenue_type": "CARD", "source": "SHINHAN", "source_txn_id": "50001",
+        "status": "APPROVED", "amount": 15000, "transacted_at": "2026-11-27T09:14:05+09:00",
+        "business_date": "2026-11-27", "card_number": "…"}]'
+```
+
+응답은 200이고, 레코드마다 결과를 돌려줍니다. `index`는 요청 배열에서의 순번입니다.
+
+```json
+{
+  "summary": {"created": 1, "duplicate": 0, "conflict": 0, "invalid": 0},
+  "results": [{"index": 0, "source": "SHINHAN", "source_txn_id": "50001", "result": "CREATED", "reason": null}]
+}
+```
+
+| 결과 | 뜻 |
+|---|---|
+| CREATED | 새로 저장했습니다. 승인은 `revenue`, 취소는 `revenue_claim`에 들어갑니다. |
+| DUPLICATE | 같은 키(source, source_txn_id)와 같은 내용의 레코드가 이미 있습니다. 저장하지 않습니다. |
+| CONFLICT | 같은 키인데 내용이 다른 레코드가 이미 있습니다. 저장하지 않고 로그와 지표로 드러냅니다. |
+| INVALID | 공통 필드가 빠졌거나 형식이 틀렸습니다(`status`는 APPROVED, CANCELED만 받습니다). DB에 그대로 저장할 수 없는 값(`source` 30자·`source_txn_id` 100자 초과, U+0000이나 짝 없는 서로게이트가 든 문자열, 4자리가 아닌 연도)도 여기에 해당합니다. 그 레코드만 거부하고 `reason`에 이유를 적습니다. |
+
+- 원문은 `card_number`를 뺀 뒤 저장합니다. `card_number`는 어디에도 저장하거나 출력하지 않습니다.
+- 새로 저장한 승인 가운데 오늘(KST) 영업일, 금액 0 초과, 네이버 배송비 라인이 아닌 건으로 사업장·영업일마다 알림 대기 행(`first_sale_notification`)을 하나 만듭니다. 같은 키의 취소가 먼저 와 있는 승인은 건너뛰고, 같은 요청에 있는 그다음 승인으로 만듭니다. 대기 행을 콘솔에 출력하는 디스패처는 아직 없습니다.
+- 본문이 배열이 아니거나 1,000건을 넘으면 요청 전체를 400으로 거부합니다.
+- 레코드 하나의 값 때문에 요청 전체가 실패하지 않도록, DB가 거부하거나 바꿔 저장할 값은 미리 INVALID로 거릅니다. 요청 전체가 실패하는 경우는 400(요청 형식), 503(잠금 충돌), DB 장애 같은 서버 오류뿐입니다.
+- 동시에 들어온 요청과 잠금이 충돌하면 요청을 최대 3번까지 다시 처리하고, 그래도 실패하면 503을 돌려줍니다. 모든 저장이 멱등이라 같은 요청을 다시 보내도 안전합니다.
+
+지표(`/actuator/prometheus`)는 다음과 같습니다.
+
+| 지표 | 태그 | 뜻 |
+|---|---|---|
+| `revenue_ingest_records_total` | `revenue_type`(채널: CARD, DELIVERY_APP, ONLINE_SHOPPING, 잘못된 레코드는 UNKNOWN), `result` | 채널·결과별 적재 레코드 수 |
+| `first_sale_notifications_enqueued_total` | | 만든 알림 대기 행 수 |
+| `revenue_ingest_retries_total` | | 잠금 충돌로 요청을 다시 처리한 횟수. 키 순서를 고정했으므로 평소에는 0이어야 합니다. |
 
 ## 테스트
 
@@ -84,9 +128,11 @@ Gradle, PostgreSQL, Prometheus, k6는 따로 설치하지 않아도 됩니다.
 - 단위 테스트는 Kotest `DescribeSpec`, 통합 테스트는 Kotest `BehaviorSpec`으로 작성합니다.
 - 통합 테스트는 Testcontainers로 `postgres:18.7` 컨테이너를 `timezone=Asia/Seoul`로 띄우므로 Docker가 켜져 있어야 합니다. 테스트 JVM은 `-Duser.timezone=Asia/Seoul`로 실행합니다.
 - 테스트도 `local` 프로파일로 실행되어 샘플 사업장이 들어갑니다.
-- 지금 있는 테스트는 세 개입니다. `TimeConfigSpec`(단위)은 Clock의 시간대를, `ApplicationSmokeSpec`(통합)은 컨텍스트 로딩, JVM·DB 세션 시간대, actuator 엔드포인트를, `SchemaSpec`(통합)은 마이그레이션 적용 이력, 공휴일, 샘플 사업장, 유일·CHECK 제약, 부분 인덱스를 확인합니다.
+- 단위 테스트: `RevenueRecordParserTest`(전략 등록 검사, 공통 필드 검증, DB 제약 사전 검사, revenue_type별 채널 상세, `card_number` 제거), 채널 전략 3종(`CardFieldsParserTest`, `DeliveryAppFieldsParserTest`, `OnlineShoppingFieldsParserTest`: 배송비 라인 판단), `RecordKeyTest`(저장 순서를 정하는 키 정렬), `RevenueRecordTest`(`revenueType` 파생, `toString`이 원문 값을 숨기는지), `ChannelDetailTest`(첫 매출 알림 대상 여부), `IngestResponseTest`(결과별 건수), `RevenueIngestExceptionHandlerTest`(400·503 응답), `FirstSaleNotificationPayloadTest`(알림 문구 재료와 채널 이름)
+- 통합 테스트: `ApplicationSmokeTest`(컨텍스트, 시간대, actuator), `SchemaTest`(마이그레이션, 제약, 인덱스), `RevenueIngestRepositoryTest`(새로 들어간 키만 돌려주는지, jsonb 원문 비교, 취소가 있는 승인의 알림 대기 행 생략), `FirstSaleNotificationPayloadFactoryTest`(사업장 테이블의 상호명과 대체 문구), `RevenueIngestApiTest`(샘플 14건 적재, 중복·충돌·INVALID, 같은 요청 안의 충돌, 승인과 취소가 함께 온 경우, 취소가 먼저 온 경우, 알림 대기 행, DB 제약 위반 레코드의 부분 실패, 빈 배열·JSON 문법 오류, 잠금 충돌 재시도와 503, 뒤쪽 SQL이 실패하면 앞서 넣은 행도 롤백되는지, 여러 스레드 동시 적재)
+- `RevenueIngestApiTest`는 Clock을 2026-11-27로 고정해 샘플의 영업일을 "오늘"로 만듭니다. 동시 적재 시나리오는 행마다 잠깐 쉬는 테스트 전용 트리거로 요청끼리 INSERT가 반드시 겹치게 해서, 키 순서 고정이 빠지면 데드락 재시도가 생겨 실패하게 했습니다. 잠금 충돌 시나리오는 revenue INSERT 문이 처음 몇 번만 데드락 오류(`40P01`)를 내는 테스트 전용 트리거로 재시도와 503을 확인합니다.
 - 과제 정의서 §2의 샘플 14건은 원문 JSON 그대로 테스트 픽스처로 씁니다.
-- 스펙 하나만 실행하려면 `./gradlew test --tests '*스펙이름*'`처럼 필터를 줍니다.
+- 테스트 클래스 이름은 `<대상>Test`로 짓습니다. 하나만 실행하려면 `./gradlew test --tests '*RevenueIngestApiTest*'`처럼 필터를 줍니다.
 
 ## 부하 테스트
 
@@ -118,12 +164,12 @@ docker run --rm -i \
 ├── prometheus/prometheus.yml  # Prometheus 수집 설정
 ├── load-test/                 # (예정) k6 스크립트
 └── src/
-    ├── main/kotlin/           # 애플리케이션 코드
+    ├── main/kotlin/           # 애플리케이션 코드: ingest(api, application, domain, persistence), notification, business, config
     ├── main/resources/        # application.yaml, application-local.yaml
-    ├── main/resources/db/migration/  # Flyway 마이그레이션 = 제출 스키마(V1 스키마, V2 공휴일)
+    ├── main/resources/db/migration/  # Flyway 마이그레이션 = 제출 스키마(V1 스키마, V2 공휴일, V3 사업장 기본키 이름 변경)
     ├── main/resources/db/seed/       # 로컬·테스트 전용 샘플 사업장
     ├── test/kotlin/           # Kotest 스펙
-    └── test/resources/        # (예정) §2 샘플 JSON 픽스처
+    └── test/resources/fixtures/sample/  # §2 샘플 JSON 픽스처(소절별 원문)
 ```
 
 ## 문서

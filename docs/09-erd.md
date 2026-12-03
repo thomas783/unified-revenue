@@ -1,6 +1,6 @@
 # ERD와 테이블 설계
 
-> 상태: 결정 (2026-12-03). 결정 문서([02](./02-spec-ambiguities.md), [03](./03-design-considerations.md))에서 정한 내용을 테이블 구조로 옮긴 문서입니다. 7절의 E-1~E-10은 사용자가 정했고, E-11과 5절의 적재 순서 규칙은 PR #7 리뷰의 지적을 반영해 정했습니다. 제출하는 스키마의 원본은 Flyway 마이그레이션 SQL(`src/main/resources/db/migration/V1__create_schema.sql`, 공휴일은 `V2__insert_holidays_2026_2027.sql`)이며, 이 문서는 그 설계 근거입니다.
+> 상태: 결정 (2026-12-03). 결정 문서([02](./02-spec-ambiguities.md), [03](./03-design-considerations.md))에서 정한 내용을 테이블 구조로 옮긴 문서입니다. 7절의 E-1~E-10은 사용자가 정했고, E-11과 5절의 적재 순서 규칙은 PR #7 리뷰의 지적을 반영해 정했습니다. 제출하는 스키마의 원본은 Flyway 마이그레이션 SQL(`src/main/resources/db/migration/V1__create_schema.sql`, 공휴일은 `V2__insert_holidays_2026_2027.sql`, 사업장 기본키 이름 변경은 `V3__rename_business_id_to_id.sql`)이며, 이 문서는 그 설계 근거입니다.
 
 ## 1. 설계 근거
 
@@ -22,8 +22,8 @@
 
 ```mermaid
 erDiagram
-    business |o..o{ revenue : "business_id (논리 참조, FK 없음)"
-    business |o..o{ revenue_claim : "business_id (논리 참조, FK 없음)"
+    business |o..o{ revenue : "revenue.business_id → business.id (논리 참조, FK 없음)"
+    business |o..o{ revenue_claim : "revenue_claim.business_id → business.id (논리 참조, FK 없음)"
     revenue |o..o| revenue_claim : "(source, source_txn_id) 자연키, FK 없음"
     revenue ||--o| first_sale_notification : "revenue_id (알림을 일으킨 승인)"
 
@@ -77,7 +77,7 @@ erDiagram
     }
 
     business {
-        bigint business_id PK
+        bigint id PK
         varchar name "상호명"
     }
 
@@ -157,8 +157,10 @@ erDiagram
 
 | 컬럼 | 타입 | NULL | 설명 |
 |---|---|---|---|
-| `business_id` | `bigint` | N | 사업장 ID |
+| `id` | `bigint` | N | 사업장 ID. 다른 테이블의 `business_id`가 이 값을 가리킵니다. |
 | `name` | `varchar(100)` | N | 상호명. 이 테이블에 없는 사업장은 "사업장 {business_id}"로 출력합니다(S-13). |
+
+기본키 이름은 처음에 `business_id`였으나, 다른 테이블처럼 기본키는 `id`, 다른 테이블을 가리키는 컬럼은 `<테이블>_id`로 맞추려고 V3 마이그레이션에서 `id`로 바꿨습니다(사용자, 2026-12-03). 이미 적용된 V1을 고치면 기존 DB의 Flyway 체크섬이 어긋나므로 새 마이그레이션으로 바꿨습니다.
 
 운영에는 이미 있는 테이블이라고 가정합니다. 이 저장소에서는 같은 역할의 테이블을 운영 마이그레이션(`db/migration`)으로 만들고, 샘플의 상호명 세 건은 로컬·테스트에서만 적용하는 Flyway 위치(`db/seed`의 반복 마이그레이션 `R__sample_business.sql`)에 넣습니다. 이 위치는 `local` 프로파일(`bootRun`과 테스트)에서만 켭니다(E-6).
 
@@ -170,6 +172,8 @@ erDiagram
 | `name` | `varchar(50)` | N | 공휴일 이름 |
 
 공휴일은 기준 데이터이므로 운영 마이그레이션에 넣습니다. 2026년 목록은 [04](./04-domain-notes.md) T03에 출처와 함께 있습니다. 2026년 말 영업일의 입금예정일은 2027년으로 넘어가므로, 2027년 목록도 첫 마이그레이션에 함께 넣었습니다(E-6). 2027년 목록은 우주항공청 「2027년 월력요항」(2026-06-29 발표)과 한국천문연구원 천문우주지식정보 달력자료로 확인했고, 공휴일 24일이 보도자료의 수와 맞습니다. 다음 연도 목록은 매년 연말 전에 새 마이그레이션으로 추가합니다.
+
+2026-12-03에 Flyway에는 DDL만 두고 공휴일을 따로 넣는 방식(repeatable 마이그레이션 `db/reference/R__holidays.sql`, 또는 시작할 때 데이터 파일을 연도 단위로 동기화하는 ApplicationRunner)을 검토했습니다. 사용자가 지금 방식(연도마다 versioned 마이그레이션)을 유지하기로 했습니다.
 
 어떤 연도의 공휴일 행이 하나도 없으면 그 연도는 아직 적재되지 않은 것으로 봅니다. 1월 1일은 매년 공휴일이므로 적재된 연도에는 행이 반드시 있습니다. 적재되지 않은 연도에 닿는 계산은 하지 않습니다(E-11).
 
@@ -196,7 +200,7 @@ erDiagram
    - APPROVED는 `INSERT INTO revenue (…) VALUES (…), (…) ON CONFLICT (source, source_txn_id) DO NOTHING RETURNING …`로, CANCELED는 같은 방식으로 `revenue_claim`에 한 번에 넣습니다.
    - 데드락을 막으려고 넣는 순서를 고정합니다. 테이블은 `revenue` → `revenue_claim` → `first_sale_notification` 순서로 쓰고, 각 INSERT의 행은 유일 키 순서로 정렬합니다(`revenue`, `revenue_claim`은 (source, source_txn_id), `first_sale_notification`은 (business_id, business_date)). `ON CONFLICT`는 같은 키를 넣은 다른 트랜잭션이 아직 진행 중이면 그 트랜잭션이 끝나기를 기다리므로, 요청마다 키를 잡는 순서가 다르면 서로 기다리다 데드락이 날 수 있기 때문입니다. 그래도 데드락(`40P01`)이나 직렬화 오류(`40001`)가 나면 요청 트랜잭션 전체를 횟수 제한을 두고 다시 실행합니다. 모든 쓰기가 `ON CONFLICT`라 다시 실행해도 결과가 같습니다.
    - 들어가지 않은 레코드(이미 있는 키)는 저장된 행을 잠금 없이 읽어 비교합니다. 내용이 같으면 중복으로 응답합니다. 내용이 다르면 저장하지 않고 충돌로 응답하며, 로그(`card_number` 같은 민감 필드 제외)와 지표로 셉니다(E-8).
-   - 새로 저장된 승인 가운데 3.3절 조건을 만족하는 것으로 `INSERT INTO first_sale_notification (…) SELECT … WHERE NOT EXISTS (같은 키의 클레임) ON CONFLICT (business_id, business_date) DO NOTHING`을 실행합니다. 같은 요청 안에 같은 사업장·영업일이 여러 건이면 배열 순서상 첫 건을 고르고(S-03), 고른 결과를 (business_id, business_date) 순서로 정렬해 넣습니다.
+   - 새로 저장된 승인 가운데 3.3절 조건을 만족하는 것으로 `INSERT INTO first_sale_notification (…) SELECT … WHERE NOT EXISTS (같은 키의 클레임) ON CONFLICT (business_id, business_date) DO NOTHING`을 실행합니다. 같은 요청 안에 같은 사업장·영업일이 여러 건이면, 클레임이 있는 승인을 먼저 거른 뒤 남은 승인 가운데 배열 순서상 첫 건을 SQL에서 고릅니다(S-03, S-12). `SELECT DISTINCT ON (business_id, business_date) … ORDER BY business_id, business_date, 배열 순번`으로 고르므로 (business_id, business_date) 순서로 넣는 잠금 순서도 유지됩니다. 후보를 먼저 하나로 줄인 뒤 클레임을 거르면 클레임이 있는 승인이 자리를 차지해 같은 요청의 다른 승인으로 알리지 못하므로, 이 순서를 지킵니다(PR #9 리뷰).
    - 승인과 같은 키의 취소가 다른 인스턴스에서 동시에 커밋되면, 승인 쪽에서 클레임이 보이지 않아 알림이 나갈 수 있습니다. 이 경우는 "알린 뒤 취소된 경우"와 같게 다루고 다시 알리지 않습니다(S-12).
 2. 알림 디스패처(실행 방식은 메시지 큐 검토와 함께 보류, D-02)
    - `SELECT … FROM first_sale_notification WHERE printed_at IS NULL ORDER BY id LIMIT :n FOR UPDATE SKIP LOCKED`로 행을 나눠 가져가 출력한 뒤, 같은 트랜잭션에서 `printed_at`을 채우고 커밋합니다.
