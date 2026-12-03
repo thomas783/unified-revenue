@@ -66,10 +66,11 @@ class SchemaTest(
                 "SELECT version, script, success FROM flyway_schema_history ORDER BY installed_rank",
             )
 
-            then("V1, V2와 샘플 사업장 시드가 모두 성공으로 적용되어 있다") {
+            then("V1~V3와 샘플 사업장 시드가 모두 성공으로 적용되어 있다") {
                 history.map { it["script"] } shouldContainExactly listOf(
                     "V1__create_schema.sql",
                     "V2__insert_holidays_2026_2027.sql",
+                    "V3__rename_business_id_to_id.sql",
                     "R__sample_business.sql",
                 )
                 history.map { it["success"] }.toSet() shouldBe setOf(true)
@@ -98,8 +99,8 @@ class SchemaTest(
         }
 
         `when`("샘플 사업장을 조회하면") {
-            val names = jdbcTemplate.queryForList("SELECT business_id, name FROM business ORDER BY business_id")
-                .associate { (it["business_id"] as Long) to (it["name"] as String) }
+            val names = jdbcTemplate.queryForList("SELECT id, name FROM business ORDER BY id")
+                .associate { (it["id"] as Long) to (it["name"] as String) }
 
             then("과제 샘플의 상호명 세 건이 들어 있다") {
                 names shouldBe mapOf(1001L to "맛집식당", 1002L to "동네분식", 1003L to "한강치킨")
