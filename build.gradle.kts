@@ -54,4 +54,9 @@ kotlin {
 tasks.withType<Test> {
     useJUnitPlatform()
     jvmArgs("-Duser.timezone=Asia/Seoul")
+    systemProperty("spring.profiles.active", "local")
+}
+
+tasks.bootRun {
+    systemProperty("spring.profiles.active", "local")
 }
