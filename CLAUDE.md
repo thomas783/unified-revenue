@@ -16,6 +16,7 @@
 | `docs/05-tech-stack.md` | 기술 스택과 버전 선택 근거 |
 | `docs/06-submission-and-ai-usage.md` | 제출 요건과 AI 활용 기록 방침 |
 | `docs/07-ai-review-log.md` | AI 결과를 고치거나 버린 기록 |
+| `docs/08-questions-for-practitioners.md` | 현업·채용 담당자에게 확인할 질문과 답이 없을 때의 가정 |
 
 ## 기술 스택
 
