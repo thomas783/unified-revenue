@@ -27,6 +27,7 @@
 | TS-11 | 부하 테스트 | k6, Docker 이미지로 실행 | `grafana/k6:2.4.0` | 사용자(도구), 오케스트레이터(버전) |
 | TS-12 | 관측성 | Micrometer와 Prometheus. Prometheus 서버는 compose로 함께 띄웁니다. | Micrometer 1.18.0(BOM), `prom/prometheus:v3.13.5` | 사용자(도구, 서버 포함), 오케스트레이터(버전) |
 | TS-13 | 로컬 실행 | Docker Compose와 Spring Boot Docker Compose 지원 | `compose.yaml`에 PostgreSQL과 Prometheus | 사용자(Docker), 오케스트레이터(구성) |
+| TS-14 | CI | GitHub Actions. PR과 `main` 푸시마다 `./gradlew build` | `actions/checkout@v7`, `actions/setup-java@v6`, `gradle/actions/setup-gradle@v6`, 러너 `ubuntu-24.04` | 사용자(도구), 오케스트레이터(구성) |
 
 Spring Boot BOM이 관리하는 의존성(Kotlin, Hibernate, Flyway, Testcontainers, Micrometer 등)은 빌드 파일에 버전을 적지 않습니다. BOM 밖에 있는 Kotest만 `kotest-bom`으로 버전을 고정합니다.
 
@@ -233,22 +234,41 @@ Initializr(Boot 4.2.0, Kotlin, Java 21)가 생성한 골격에서 아래만 바�
 
 ## 14. 확인 필요
 
-아래 항목은 문서와 바이트코드로는 문제가 없어 보이지만 실제로 실행해 보지 않았습니다. 프로젝트 골격 PR의 스모크 테스트(단위 `DescribeSpec` 하나, Testcontainers를 쓰는 통합 `BehaviorSpec` 하나)로 확인하고 결과를 이 절에 적습니다.
+아래 항목은 문서와 바이트코드로는 문제가 없어 보였지만 실제로 실행해 보지 않은 것들입니다. 2026-12-03에 프로젝트 골격의 스모크 테스트로 다섯 항목을 확인했습니다. 스모크 테스트는 단위 `DescribeSpec` 하나(`TimeConfigSpec`)와 Testcontainers를 쓰는 통합 `BehaviorSpec` 하나(`ApplicationSmokeSpec`, 검증 3건)입니다.
 
-| 항목 | 확인 방법 |
-|---|---|
-| `kotest-extensions-spring` 6.2.7이 Spring Framework 7.1, Boot 4.2.0에서 동작하는지 | 통합 스펙에서 컨텍스트 로딩과 생성자 주입이 되는지 봅니다. |
-| `kotest-runner-junit6`(JUnit 6.0.3 기준)이 Boot가 관리하는 JUnit Platform 6.1.3에서 스펙을 찾는지 | `./gradlew test`와 `--tests` 필터로 두 스펙이 모두 실행되는지 봅니다. |
-| Kotest에서 띄운 컨텍스트로 `@ServiceConnection` 컨테이너가 연결되는지 | 통합 스펙에서 Flyway 마이그레이션과 `ddl-auto=validate`가 통과하는지 봅니다. |
-| `testcontainers-junit-jupiter`를 빼도 되는지 | 뺀 상태로 위 통합 스펙이 통과하는지 봅니다. |
-| Docker 엔진 버전과 Testcontainers 2.0.5의 연결 | 데몬을 켠 뒤 `docker version`과 통합 스펙 실행으로 봅니다. |
-| Hibernate 7.4에서 Jackson 3만 있을 때 JSON 매퍼가 자동으로 선택되는지 | JSON 컬럼을 쓰기로 정하면 구현 단계에서 봅니다. |
-| `Arb.bind`가 value class를 지원하는지 | value class를 쓰기로 정하면 확인합니다. |
+| 항목 | 확인 방법 | 결과(2026-12-03) |
+|---|---|---|
+| `kotest-extensions-spring` 6.2.7이 Spring Framework 7.1, Boot 4.2.0에서 동작하는지 | 통합 스펙에서 컨텍스트 로딩과 생성자 주입이 되는지 봅니다. | 동작합니다. `@ApplyExtension(SpringExtension::class)`로 컨텍스트가 뜨고, `JdbcTemplate`, `Clock`, `@LocalServerPort`가 생성자로 주입되었습니다. |
+| `kotest-runner-junit6`(JUnit 6.0.3 기준)이 Boot가 관리하는 JUnit Platform 6.1.3에서 스펙을 찾는지 | `./gradlew test`와 `--tests` 필터로 두 스펙이 모두 실행되는지 봅니다. | 찾습니다. `./gradlew test`는 두 스펙(검증 4건)을 모두 실행했고, `--tests '*TimeConfigSpec*'`는 그 스펙만 실행했습니다. |
+| Kotest에서 띄운 컨텍스트로 `@ServiceConnection` 컨테이너가 연결되는지 | 통합 스펙에서 Flyway 마이그레이션과 `ddl-auto=validate`가 통과하는지 봅니다. | 연결됩니다. Flyway가 Testcontainers의 PostgreSQL 18.7에 접속했습니다. 아직 마이그레이션과 엔티티가 없어서 Flyway는 "No migrations found" 경고만 냈고, 실제 마이그레이션과 `validate`는 첫 스키마를 만들 때 다시 봅니다. |
+| `testcontainers-junit-jupiter`를 빼도 되는지 | 뺀 상태로 위 통합 스펙이 통과하는지 봅니다. | 빼도 됩니다. 이 의존성 없이 통합 스펙이 통과했습니다. |
+| Docker 엔진 버전과 Testcontainers 2.0.5의 연결 | 데몬을 켠 뒤 `docker version`과 통합 스펙 실행으로 봅니다. | Docker 엔진 29.2.0(API 1.53)에서 Testcontainers 2.0.5가 연결되었습니다. 같은 날 Docker Desktop을 업데이트한 뒤 엔진 29.10.1(API 1.57)에서도 테스트 4건이 모두 통과했습니다. |
+| Hibernate 7.4에서 Jackson 3만 있을 때 JSON 매퍼가 자동으로 선택되는지 | [03](./03-design-considerations.md) D-04에서 JSON 컬럼을 쓰기로 정했으므로, 첫 엔티티를 만들 때 봅니다. | 미확인 |
+| `Arb.bind`가 value class를 지원하는지 | value class를 쓰기로 정하면 확인합니다. | 미확인 |
+
+이 밖에 다음을 함께 확인했습니다.
+
+- Gradle 툴체인이 foojay 플러그인(1.0.0)으로 JDK 21(Temurin 21.0.13)을 내려받아 빌드와 테스트에 썼습니다.
+- `./gradlew bootRun`을 실행하자 Spring Boot의 Docker Compose 지원이 `postgres:18.7`과 `prom/prometheus:v3.13.5`를 띄웠고, 애플리케이션을 끄자 두 컨테이너도 멈췄습니다. Prometheus는 `host.docker.internal:8080/actuator/prometheus`를 정상(`up`)으로 수집했습니다.
+- JVM, Clock, DB 세션 시간대가 모두 Asia/Seoul이었습니다([03](./03-design-considerations.md) D-09). compose의 PostgreSQL은 `psql`로 접속해도 `Asia/Seoul`과 `+09:00`을 돌려주므로, 서버 설정도 KST입니다.
 
 ## 15. 이 문서에서 정하지 않은 것
 
 - 메시지 큐 같은 추가 인프라는 도입하지 않는 쪽에서 출발합니다. 쓰기 경로를 정하는 [03](./03-design-considerations.md)의 D-01에서 필요성이 드러나면 근거와 함께 먼저 제안합니다(`CLAUDE.md` 작업 원칙).
 - 관측 지표의 정의와 지연 측정 구간은 D-06, 테스트 시나리오는 D-08에서 정합니다.
+
+## 16. CI: GitHub Actions (TS-14)
+
+- 2026-12-03에 사용자가 CI를 GitHub Actions로 정했습니다. 워크플로는 `.github/workflows/ci.yml` 하나이고, job 이름(`Build and test`)이 PR의 체크 이름으로 보입니다.
+- 실행 시점은 모든 PR과 `main` 푸시입니다. PR에 기준 브랜치 필터를 두지 않았으므로, 다른 PR 위에 쌓은 PR(기준 브랜치가 `main`이 아닌 PR)에서도 실행됩니다. 단, 워크플로 파일이 PR의 head 브랜치에 있어야 실행됩니다.
+- 실행 명령은 `./gradlew build`입니다. 컴파일, 테스트(Testcontainers 통합 테스트 포함), `bootJar`까지 로컬과 같은 명령으로 확인합니다.
+- 러너는 `ubuntu-24.04`로 고정합니다. 이미지에 `latest`를 쓰지 않는 규칙과 같은 이유입니다. 추론: GitHub 호스트 Ubuntu 러너에는 Docker가 있으므로 Testcontainers가 동작합니다(확인 필요, 첫 실행에서 확인).
+- `actions/setup-java`로 Temurin 21을 설치합니다. Gradle 툴체인이 요구하는 JDK 21이 이미 있으므로, foojay로 JDK를 내려받지 않습니다.
+- `gradle/actions/setup-gradle`은 Gradle wrapper 파일을 알려진 체크섬과 대조하는 검증을 기본으로 수행합니다(setup-gradle 문서 "Gradle Wrapper validation").
+- 캐시: setup-gradle v6의 기본 캐시(Enhanced Caching)는 독점 구성요소이고, 공개 저장소에서는 무료지만 비공개 저장소에서는 "Free Preview"입니다. 저장소를 공개로 바꿨으므로 기본값을 씁니다. 비공개로 되돌린다면 MIT 라이선스인 `cache-provider: basic`으로 바꿉니다.
+- 권한은 `contents: read`만 줍니다.
+- 액션 버전은 2026-12-03 기준 최신 릴리스(checkout v7.0.1, setup-java v6.3.0, gradle/actions v6.4.1)의 메이저 태그로 고정합니다.
+- 워크플로 파일은 로컬에서 YAML 구조만 확인했고, 실제 실행은 첫 PR에서 확인합니다.
 
 ## 출처
 
@@ -343,3 +363,10 @@ Micrometer, Prometheus, k6
 - https://grafana.com/docs/k6/latest/get-started/running-k6/
 - https://grafana.com/docs/k6/latest/using-k6/thresholds/
 - https://grafana.com/docs/k6/latest/results-output/real-time/prometheus-remote-write/
+
+CI(GitHub Actions)
+
+- https://github.com/actions/checkout/releases (v7.0.1)
+- https://github.com/actions/setup-java/releases (v6.3.0)
+- https://github.com/gradle/actions/releases (v6.4.1)
+- https://github.com/gradle/actions/blob/v6.4.1/docs/setup-gradle.md

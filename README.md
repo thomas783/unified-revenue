@@ -4,9 +4,9 @@
 
 ## 현재 상태 (2026-12-03)
 
-- 저장소에는 아직 문서만 있고, 애플리케이션 코드와 Gradle 프로젝트는 없습니다.
-- 기술 스택은 정했습니다([docs/05-tech-stack.md](./docs/05-tech-stack.md)). 스펙 해석과 설계 쟁점은 대부분 아직 정하지 않았습니다([docs/02](./docs/02-spec-ambiguities.md), [docs/03](./docs/03-design-considerations.md)).
-- 아래 "실행", "테스트", "부하 테스트" 절의 명령은 프로젝트 골격을 추가한 뒤부터 동작합니다. "(예정)"이 붙은 파일과 디렉터리도 아직 없습니다.
+- 프로젝트 골격(Gradle 프로젝트, `compose.yaml`, 스모크 테스트, GitHub Actions CI)을 추가했습니다. 적재 API, 첫 매출 알림, 입금예정일 같은 기능 코드와 Flyway 마이그레이션은 아직 없습니다.
+- 기술 스택([docs/05-tech-stack.md](./docs/05-tech-stack.md))과 설계 쟁점([docs/03](./docs/03-design-considerations.md))은 대부분 정했습니다. 스펙 해석([docs/02](./docs/02-spec-ambiguities.md)) 가운데 현업 확인이 필요한 항목은 답이 오기 전까지 [docs/08](./docs/08-questions-for-practitioners.md)에 적은 가정대로 진행합니다.
+- "(예정)"이 붙은 파일과 디렉터리는 아직 없습니다.
 
 ## 기술 스택
 
@@ -19,6 +19,7 @@
 | 테스트 | Kotest 6.2.7(단위 `DescribeSpec`, 통합 `BehaviorSpec`), Kotest Arb, Testcontainers |
 | 부하 테스트 | k6 2.4.0(Docker 이미지) |
 | 관측성 | Micrometer, Prometheus 3.13.5 |
+| CI | GitHub Actions(PR과 `main` 푸시마다 `./gradlew build`) |
 
 각 기술을 고른 근거와 고정한 버전은 [docs/05-tech-stack.md](./docs/05-tech-stack.md)에 있습니다.
 
@@ -37,16 +38,18 @@ Gradle, PostgreSQL, Prometheus, k6는 따로 설치하지 않아도 됩니다.
 ./gradlew bootRun
 ```
 
-- Spring Boot의 Docker Compose 지원이 `compose.yaml`(예정)의 PostgreSQL과 Prometheus 컨테이너를 띄우고, DB 접속 정보를 애플리케이션에 자동으로 연결합니다.
-- 애플리케이션이 시작할 때 Flyway가 `src/main/resources/db/migration`(예정)의 마이그레이션을 적용하고, Hibernate가 엔티티와 스키마가 맞는지 검증합니다(`ddl-auto=validate`).
+- Spring Boot의 Docker Compose 지원이 `compose.yaml`의 PostgreSQL과 Prometheus 컨테이너를 띄우고, DB 접속 정보를 애플리케이션에 자동으로 연결합니다.
+- 애플리케이션이 시작할 때 Flyway가 `src/main/resources/db/migration`(예정)의 마이그레이션을 적용하고, Hibernate가 엔티티와 스키마가 맞는지 검증합니다(`ddl-auto=validate`). 아직 마이그레이션이 없으므로 지금은 Flyway가 "No migrations found" 경고를 냅니다.
+- 시간대는 모두 KST입니다. 애플리케이션은 시작할 때 JVM 기본 시간대를 `Asia/Seoul`로 바꾸고, PostgreSQL 컨테이너도 `timezone=Asia/Seoul`로 뜹니다([docs/03](./docs/03-design-considerations.md) D-09).
+- DB에 직접 접속하려면 `docker compose exec postgres psql -U revenue -d revenue`를 실행합니다. PostgreSQL의 호스트 포트는 실행할 때마다 임의로 정해집니다.
 - 애플리케이션을 멈추면(`Ctrl+C`) 컨테이너도 멈춥니다(`docker compose stop`). 컨테이너까지 지우려면 `docker compose down`을 실행합니다.
 
 | 주소 | 내용 |
 |---|---|
-| http://localhost:8080 | 애플리케이션. API 명세는 설계([docs/03](./docs/03-design-considerations.md) D-05)를 정한 뒤 이 README에 추가합니다. |
+| http://localhost:8080 | 애플리케이션. API 명세는 적재 API를 구현한 뒤 이 README에 추가합니다([docs/03](./docs/03-design-considerations.md) D-05). |
 | http://localhost:8080/actuator/health | 상태 확인 |
 | http://localhost:8080/actuator/prometheus | Micrometer 지표(Prometheus 형식) |
-| http://localhost:9090 | Prometheus. `/actuator/prometheus`에서 애플리케이션 지표를 수집합니다(수집 설정은 예정). |
+| http://localhost:9090 | Prometheus. `prometheus/prometheus.yml` 설정에 따라 `/actuator/prometheus`에서 애플리케이션 지표를 5초 간격으로 수집합니다. |
 
 ## 테스트
 
@@ -55,7 +58,8 @@ Gradle, PostgreSQL, Prometheus, k6는 따로 설치하지 않아도 됩니다.
 ```
 
 - 단위 테스트는 Kotest `DescribeSpec`, 통합 테스트는 Kotest `BehaviorSpec`으로 작성합니다.
-- 통합 테스트는 Testcontainers로 `postgres:18.7` 컨테이너를 띄우므로 Docker가 켜져 있어야 합니다.
+- 통합 테스트는 Testcontainers로 `postgres:18.7` 컨테이너를 `timezone=Asia/Seoul`로 띄우므로 Docker가 켜져 있어야 합니다. 테스트 JVM은 `-Duser.timezone=Asia/Seoul`로 실행합니다.
+- 지금 있는 테스트는 스모크 테스트 두 개입니다. `TimeConfigSpec`(단위)은 Clock의 시간대를, `ApplicationSmokeSpec`(통합)은 컨텍스트 로딩, JVM·DB 세션 시간대, actuator 엔드포인트를 확인합니다.
 - 과제 정의서 §2의 샘플 14건은 원문 JSON 그대로 테스트 픽스처로 씁니다.
 - 스펙 하나만 실행하려면 `./gradlew test --tests '*스펙이름*'`처럼 필터를 줍니다.
 
@@ -76,19 +80,21 @@ docker run --rm -i \
 
 ```text
 .
+├── .github/workflows/ci.yml   # CI: ./gradlew build
 ├── CLAUDE.md                  # 과제 전용 AI 에이전트 지침
 ├── README.md
 ├── docs/                      # 요구사항, 분석, 설계, 기술 스택, AI 활용 기록
-├── build.gradle.kts           # (예정)
-├── settings.gradle.kts        # (예정)
-├── gradlew, gradle/wrapper/   # (예정) Gradle wrapper 9.9.3
-├── compose.yaml               # (예정) postgres:18.7, prom/prometheus:v3.13.5
-├── prometheus/prometheus.yml  # (예정) Prometheus 수집 설정
+├── build.gradle.kts
+├── settings.gradle.kts
+├── gradlew, gradle/wrapper/   # Gradle wrapper 9.9.3
+├── compose.yaml               # postgres:18.7, prom/prometheus:v3.13.5
+├── prometheus/prometheus.yml  # Prometheus 수집 설정
 ├── load-test/                 # (예정) k6 스크립트
 └── src/
-    ├── main/kotlin/           # (예정)
+    ├── main/kotlin/           # 애플리케이션 코드
+    ├── main/resources/        # application.yaml
     ├── main/resources/db/migration/  # (예정) Flyway 마이그레이션 = 제출 스키마
-    ├── test/kotlin/           # (예정) Kotest 스펙
+    ├── test/kotlin/           # Kotest 스펙
     └── test/resources/        # (예정) §2 샘플 JSON 픽스처
 ```
 
@@ -104,10 +110,11 @@ docker run --rm -i \
 | [05-tech-stack.md](./docs/05-tech-stack.md) | 기술 스택과 버전 결정 근거 |
 | [06-submission-and-ai-usage.md](./docs/06-submission-and-ai-usage.md) | 제출 요건, 커밋 방침, AI 도구 목록 |
 | [07-ai-review-log.md](./docs/07-ai-review-log.md) | AI 결과를 고치거나 버린 기록 |
+| [08-questions-for-practitioners.md](./docs/08-questions-for-practitioners.md) | 현업에게 확인할 질문, 답이 없을 때의 가정, 사용자가 정한 항목 |
 
 ## 작업 방식
 
-- 모든 변경은 브랜치에서 원자적인 커밋으로 나누고, PR을 거쳐 `main`에 merge commit으로 반영합니다. 커밋을 하나로 합치거나(squash) 이력을 다시 쓰지 않습니다. 규칙은 [CLAUDE.md](./CLAUDE.md)의 "브랜치, 커밋, PR" 절에 있습니다.
+- 모든 변경은 브랜치에서 원자적인 커밋으로 나누고, PR을 거쳐 `main`에 merge commit으로 반영합니다. PR은 GitHub Actions CI(`./gradlew build`)가 통과해야 머지합니다. 커밋을 하나로 합치거나(squash) 이력을 다시 쓰지 않습니다. 규칙은 [CLAUDE.md](./CLAUDE.md)의 "브랜치, 커밋, PR" 절에 있습니다.
 - AI 도구는 Claude Code를 사용합니다. 단계별 도구와 모델은 [docs/06](./docs/06-submission-and-ai-usage.md) 4절에 기록합니다.
 
 ## AI 결과 검토
