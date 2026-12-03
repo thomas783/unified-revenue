@@ -44,7 +44,7 @@
 - 미결정 항목이 구현을 막으면 선택지와 추천안을 정리해 사용자에게 묻습니다. 결정이 나면 해당 문서의 항목 상태와 근거를 바로 갱신합니다.
 - 외부에서 받은 데이터는 보정하거나 추정하지 않고 원문 그대로 저장합니다. 값이 서로 어긋나면 검증 단계에서 드러나게 합니다.
 - 시간대는 `Asia/Seoul`로 명시하고, 현재 시각은 주입할 수 있는 `Clock`으로 읽습니다. JVM 기본 시간대와 PostgreSQL 시간대도 `Asia/Seoul`로 맞추고, 시각 컬럼은 `timestamptz`로 둡니다(`docs/03-design-considerations.md` D-09).
-- `card_number`는 저장하지 않습니다(`docs/03-design-considerations.md` D-10). 이 필드를 포함한 민감 필드는 로그, 콘솔, 오류 메시지에도 출력하지 않습니다.
+- `card_number`는 저장하지 않습니다(`docs/03-design-considerations.md` D-10). `authorization_number`, `merchant_number`는 저장하되, 이 필드들과 `card_number`는 로그, 콘솔, 오류 메시지에 출력하지 않습니다.
 - 운영은 인스턴스 여러 개가 하나의 PostgreSQL을 함께 쓰고 수백만 건 규모의 트래픽을 처리한다고 전제합니다(`docs/03-design-considerations.md` D-07). 한 번만 일어나야 하는 처리는 JVM 메모리가 아니라 DB 유일 제약과 원자적 SQL로 보장하고, 대량 처리는 배치로 하며, 주기 작업은 인스턴스끼리 행을 나눠 처리합니다.
 - 요청받지 않은 기능이나 인프라는 추가하지 않습니다. 필요하다고 판단되면 근거와 함께 먼저 제안합니다.
 
