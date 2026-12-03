@@ -86,6 +86,11 @@ class RevenueIngestApiTest(
         jdbcTemplate.execute("TRUNCATE first_sale_notification, revenue, revenue_claim")
     }
 
+    fun notifiedSourceTxnIds(): List<String> = jdbcTemplate.queryForList(
+        "SELECT r.source_txn_id FROM first_sale_notification n JOIN revenue r ON r.id = n.revenue_id ORDER BY n.id",
+        String::class.java,
+    ).filterNotNull()
+
     // table에 대한 INSERT 문이 처음 failures번은 데드락 오류(40P01)를 내게 해 잠금 충돌을 흉내 낸다.
     // 시퀀스는 트랜잭션이 롤백되어도 되돌아가지 않으므로 시도 횟수를 셀 수 있다.
     fun <T> withInjectedDeadlocks(failures: Int, table: String = "revenue", block: () -> T): T {
@@ -354,6 +359,31 @@ class RevenueIngestApiTest(
                 count("revenue") shouldBe 1L
                 count("revenue_claim") shouldBe 1L
                 count("first_sale_notification") shouldBe 0L
+            }
+        }
+
+        `when`("같은 사업장의 오늘 첫 승인에 같은 요청의 취소가 있고 뒤에 다른 승인이 있으면") {
+            clearTransactionalTables()
+            post(
+                array(
+                    record(2007, "SHINHAN", "80011", status = "CANCELED"),
+                    record(2007, "SHINHAN", "80011"),
+                    record(2007, "KB", "80012"),
+                ),
+            )
+
+            then("취소된 승인은 건너뛰고 다음 승인으로 알림 대기 행을 만든다") {
+                notifiedSourceTxnIds() shouldContainExactly listOf("80012")
+            }
+        }
+
+        `when`("같은 사업장의 오늘 첫 승인에 이전 요청의 취소가 있고 뒤에 다른 승인이 있으면") {
+            clearTransactionalTables()
+            post(array(record(2008, "SHINHAN", "80013", status = "CANCELED")))
+            post(array(record(2008, "SHINHAN", "80013"), record(2008, "KB", "80014")))
+
+            then("취소된 승인은 건너뛰고 다음 승인으로 알림 대기 행을 만든다") {
+                notifiedSourceTxnIds() shouldContainExactly listOf("80014")
             }
         }
 

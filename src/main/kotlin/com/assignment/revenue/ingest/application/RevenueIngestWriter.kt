@@ -98,26 +98,24 @@ class RevenueIngestWriter(
     }
 
     /**
-     * 새로 저장된 승인 가운데 첫 매출 알림 조건을 만족하는 레코드로 알림 대기 행을 만든다.
-     * 사업장·영업일마다 배열 순서상 첫 건만 시도하고(docs/02 S-03), 키 순서로 정렬해 넣는다.
+     * 새로 저장된 승인 가운데 첫 매출 알림 조건을 만족하는 레코드를 모두 알림 대기 행 후보로 넘긴다.
+     * 같은 키의 클레임이 있는 후보를 거른 뒤 사업장·영업일마다 배열 순서상 첫 건을 고르는 일은
+     * 리포지토리 SQL이 한다(docs/02 S-03, S-12).
      */
     private fun createNotifications(created: List<RevenueRecord>, approvalIds: Map<RecordKey, Long>): Int {
         val today = LocalDate.now(clock)
-        val firsts = created
-            .filter { it.amount > 0 && it.businessDate == today && it.detail.firstSaleEligible }
-            .distinctBy { it.businessId to it.businessDate }
-        if (firsts.isEmpty()) return 0
-        val payloads = firstSaleNotificationPayloadFactory.create(firsts)
-        val rows = firsts
-            .sortedWith(compareBy({ it.businessId }, { it.businessDate }))
-            .map {
-                NotificationRow(
-                    businessId = it.businessId,
-                    businessDate = it.businessDate,
-                    revenueId = approvalIds.getValue(it.key),
-                    payloadJson = jsonMapper.writeValueAsString(payloads.getValue(it)),
-                )
-            }
+        val candidates = created.filter { it.amount > 0 && it.businessDate == today && it.detail.firstSaleEligible }
+        if (candidates.isEmpty()) return 0
+        val payloads = firstSaleNotificationPayloadFactory.create(candidates)
+        val rows = candidates.map {
+            NotificationRow(
+                businessId = it.businessId,
+                businessDate = it.businessDate,
+                revenueId = approvalIds.getValue(it.key),
+                requestIndex = it.index,
+                payloadJson = jsonMapper.writeValueAsString(payloads.getValue(it)),
+            )
+        }
         return revenueIngestRepository.insertNotifications(rows)
     }
 

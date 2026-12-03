@@ -57,24 +57,28 @@ class RevenueIngestRepository(
         findStored("revenue_claim", "AND t.claim_type = 'CANCEL'", records)
 
     /**
-     * 알림 대기 행을 넣는다. 같은 키의 클레임이 이미 있는 승인으로는 만들지 않는다(docs/02 S-12).
-     * 넣은 행 수를 돌려준다.
+     * 알림 대기 행을 넣는다. 같은 키의 클레임이 있는 승인을 먼저 거르고(docs/02 S-12), 남은 후보 가운데
+     * 사업장·영업일마다 요청 배열 순서상 첫 건 하나만 넣는다(docs/02 S-03). 이미 행이 있는 사업장·영업일은 건너뛴다.
+     * 클레임을 보기 전에 후보를 줄이면 클레임이 있는 승인이 자리를 차지해 다른 승인으로 알리지 못하므로, 고르는 일을 이 SQL에서 한다.
+     * (business_id, business_date) 순서로 넣어 잠금 순서를 고정한다. 넣은 행 수를 돌려준다.
      */
     fun insertNotifications(rows: List<NotificationRow>): Int {
         if (rows.isEmpty()) return 0
         val sql = """
             INSERT INTO first_sale_notification (business_id, business_date, revenue_id, payload)
-            SELECT v.business_id, v.business_date, v.revenue_id, v.payload
-            FROM (VALUES ${placeholders(rows.size, "(?::bigint, ?::date, ?::bigint, ?::jsonb)")})
-                AS v (business_id, business_date, revenue_id, payload)
+            SELECT DISTINCT ON (v.business_id, v.business_date) v.business_id, v.business_date, v.revenue_id, v.payload
+            FROM (VALUES ${placeholders(rows.size, "(?::bigint, ?::date, ?::bigint, ?::int, ?::jsonb)")})
+                AS v (business_id, business_date, revenue_id, request_index, payload)
             JOIN revenue r ON r.id = v.revenue_id
             WHERE NOT EXISTS (
                 SELECT 1 FROM revenue_claim c WHERE c.source = r.source AND c.source_txn_id = r.source_txn_id
             )
-            ORDER BY v.business_id, v.business_date
+            ORDER BY v.business_id, v.business_date, v.request_index
             ON CONFLICT (business_id, business_date) DO NOTHING
         """.trimIndent()
-        val args = rows.flatMap { listOf<Any>(it.businessId, it.businessDate, it.revenueId, it.payloadJson) }
+        val args = rows.flatMap {
+            listOf<Any>(it.businessId, it.businessDate, it.revenueId, it.requestIndex, it.payloadJson)
+        }
         return jdbcTemplate.update(sql, *args.toTypedArray())
     }
 
