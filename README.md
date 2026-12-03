@@ -142,4 +142,4 @@ docker run --rm -i \
 
 ## AI 결과 검토
 
-AI가 낸 결과를 고치거나 버린 기록은 [docs/07-ai-review-log.md](./docs/07-ai-review-log.md)에 쌓고 있습니다. 이 절에 어떤 형태로 옮길지는 [docs/07](./docs/07-ai-review-log.md)의 결정 07-1에서 정합니다.
+AI가 낸 결과를 고치거나 버린 기록은 [docs/07-ai-review-log.md](./docs/07-ai-review-log.md)에 쌓고 있습니다. [docs/07](./docs/07-ai-review-log.md)의 결정 07-1에 따라, 제출 전에 이 절에 전 항목의 요약 표(번호, 요약, 처리, 검출 주체)를 두고 상세 내용은 docs/07로 링크합니다.
