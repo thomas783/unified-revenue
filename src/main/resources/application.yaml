@@ -1,6 +1,9 @@
 spring:
   application:
     name: unified-revenue
+  jackson:
+    # API 응답과 알림 대기 행 payload의 JSON 키를 요청 형식(§2)과 같은 snake_case로 맞춘다.
+    property-naming-strategy: SNAKE_CASE
   jpa:
     open-in-view: false
     hibernate:
