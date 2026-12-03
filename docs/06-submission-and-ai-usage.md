@@ -128,6 +128,7 @@
 | 설계(기술 스택 검증) | 2026-12-03 | Claude Code | Claude Opus 5.5 (`claude-opus-5-5`) | 사용자가 정한 스택(Kotest, 테스트 데이터 라이브러리, Testcontainers·PostgreSQL·Flyway·Docker, Micrometer·Prometheus·k6)의 버전과 호환성을 확인하는 워크플로를 실행했습니다. 조사 에이전트 4개가 Maven Central, GitHub 릴리스, 공식 문서, Docker Hub에서 낸 주장 123건을 적대적 검증 에이전트 4개가 다시 확인했고, 6건을 보정했으며 1건은 확인할 수 없다고 판정했습니다. 이 결과로 사용자가 테스트 데이터 라이브러리를 KotlinFixture에서 Kotest Arb로 바꿨습니다([05](./05-tech-stack.md) 10.2절). |
 | 설계(현업 질문 정리) | 2026-12-03 | Claude Code | Claude Opus 5.5 (`claude-opus-5-5`) | 오케스트레이터가 02·03의 미결정 항목에서 현업에게 확인할 질문 27개를 골라 [08](./08-questions-for-practitioners.md)을 쓰고, 질문마다 답이 없을 때의 가정을 적었습니다. 사용자가 이 가운데 8개를 직접 정하고 1개(H-17)를 일부 정했으며 5개를 목록에서 뺐습니다. 오케스트레이터가 그 결정을 02·03에 반영하고 남은 질문 14개를 다시 정리했습니다([07](./07-ai-review-log.md) R-012, R-013). |
 | 구현(프로젝트 골격) | 2026-12-03 | Claude Code | Claude Opus 5.5 (`claude-opus-5-5`) | 오케스트레이터가 [05](./05-tech-stack.md) 13절의 의존성 목록과 Initializr 골격을 바탕으로 Gradle 프로젝트, `compose.yaml`, Prometheus 설정, KST 시간대 설정, 스모크 테스트를 만들었습니다. wrapper jar는 Gradle 공식 체크섬과 대조했고, Boot 4의 테스트 애너테이션 패키지는 내려받은 jar에서 확인했습니다. `./gradlew test`와 `bootRun`으로 05 14절의 확인 항목 다섯 개를 검증했습니다. |
+| 리뷰(PR 자동 리뷰) | 2026-12-03 | Claude Code GitHub Actions(`anthropics/claude-code-action@v1`) | Claude Opus 5.5 (`claude-opus-5-5`) | PR을 열거나 커밋을 올릴 때마다 Claude가 diff를 리뷰해 인라인 코멘트와 종합 코멘트(판정, P1~P3 이슈 수)를 남깁니다. 리뷰 관점은 `CLAUDE.md`와 결정 문서를 기준으로 합니다. 워크플로(`.github/workflows/claude-review.yml`)는 오케스트레이터가 작성했고, 구성과 권한은 [05](./05-tech-stack.md) 16.1절에 있습니다. |
 
 문서 분석 단계에서 바로잡은 주장 가운데 교훈이 큰 사례는 [07](./07-ai-review-log.md)에 옮겨 두었습니다.
 

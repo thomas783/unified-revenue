@@ -27,7 +27,7 @@
 | TS-11 | 부하 테스트 | k6, Docker 이미지로 실행 | `grafana/k6:2.4.0` | 사용자(도구), 오케스트레이터(버전) |
 | TS-12 | 관측성 | Micrometer와 Prometheus. Prometheus 서버는 compose로 함께 띄웁니다. | Micrometer 1.18.0(BOM), `prom/prometheus:v3.13.5` | 사용자(도구, 서버 포함), 오케스트레이터(버전) |
 | TS-13 | 로컬 실행 | Docker Compose와 Spring Boot Docker Compose 지원 | `compose.yaml`에 PostgreSQL과 Prometheus | 사용자(Docker), 오케스트레이터(구성) |
-| TS-14 | CI | GitHub Actions. PR과 `main` 푸시마다 `./gradlew build` | `actions/checkout@v7`, `actions/setup-java@v6`, `gradle/actions/setup-gradle@v6`, 러너 `ubuntu-24.04` | 사용자(도구), 오케스트레이터(구성) |
+| TS-14 | CI | GitHub Actions. PR과 `main` 푸시마다 `./gradlew build`. PR마다 Claude 코드 리뷰(16.1절) | `actions/checkout@v7`, `actions/setup-java@v6`, `gradle/actions/setup-gradle@v6`, `anthropics/claude-code-action@v1`, 러너 `ubuntu-24.04` | 사용자(도구), 오케스트레이터(구성) |
 
 Spring Boot BOM이 관리하는 의존성(Kotlin, Hibernate, Flyway, Testcontainers, Micrometer 등)은 빌드 파일에 버전을 적지 않습니다. BOM 밖에 있는 Kotest만 `kotest-bom`으로 버전을 고정합니다.
 
@@ -259,7 +259,7 @@ Initializr(Boot 4.2.0, Kotlin, Java 21)가 생성한 골격에서 아래만 바�
 
 ## 16. CI: GitHub Actions (TS-14)
 
-- 2026-12-03에 사용자가 CI를 GitHub Actions로 정했습니다. 워크플로는 `.github/workflows/ci.yml` 하나이고, job 이름(`Build and test`)이 PR의 체크 이름으로 보입니다.
+- 2026-12-03에 사용자가 CI를 GitHub Actions로 정했습니다. 빌드와 테스트 워크플로는 `.github/workflows/ci.yml`이고, job 이름(`Build and test`)이 PR의 체크 이름으로 보입니다. 이 절의 나머지 항목은 이 워크플로에 대한 내용이고, PR 자동 리뷰 워크플로는 16.1절에 따로 적었습니다.
 - 실행 시점은 모든 PR과 `main` 푸시입니다. PR에 기준 브랜치 필터를 두지 않았으므로, 다른 PR 위에 쌓은 PR(기준 브랜치가 `main`이 아닌 PR)에서도 실행됩니다. 단, 워크플로 파일이 PR의 head 브랜치에 있어야 실행됩니다.
 - 실행 명령은 `./gradlew build`입니다. 컴파일, 테스트(Testcontainers 통합 테스트 포함), `bootJar`까지 로컬과 같은 명령으로 확인합니다.
 - 러너는 `ubuntu-24.04`로 고정합니다. 이미지에 `latest`를 쓰지 않는 규칙과 같은 이유입니다. 추론: GitHub 호스트 Ubuntu 러너에는 Docker가 있으므로 Testcontainers가 동작합니다(확인 필요, 첫 실행에서 확인).
@@ -269,6 +269,18 @@ Initializr(Boot 4.2.0, Kotlin, Java 21)가 생성한 골격에서 아래만 바�
 - 권한은 `contents: read`만 줍니다.
 - 액션 버전은 2026-12-03 기준 최신 릴리스(checkout v7.0.1, setup-java v6.3.0, gradle/actions v6.4.1)의 메이저 태그로 고정합니다.
 - 워크플로 파일은 로컬에서 YAML 구조만 확인했고, 실제 실행은 첫 PR에서 확인합니다.
+
+### 16.1 PR 자동 리뷰: `claude-review.yml`
+
+- 2026-12-03에 사용자가 PR마다 Claude가 코드 리뷰를 남기는 워크플로를 추가하기로 했습니다. 워크플로는 `.github/workflows/claude-review.yml`이고, `anthropics/claude-code-action@v1`과 모델 `claude-opus-5-5`를 씁니다.
+- 실행 시점은 PR을 열거나(opened), 커밋을 올리거나(synchronize), 초안을 리뷰 요청 상태로 바꾸거나(ready_for_review), 다시 열 때(reopened)입니다. 초안 PR은 건너뜁니다. 같은 PR에 새 커밋이 오면 진행 중인 리뷰를 취소하고 최신 커밋을 리뷰합니다.
+- 결과는 인라인 코멘트와 종합 코멘트 하나로 남습니다. 종합 코멘트에는 판정(머지 가능, 머지 불가, 판정 보류)과 P1~P3 이슈 수를 적고, 새 커밋마다 같은 코멘트를 갱신합니다. 리뷰는 PR 승인, 변경 요청, 커밋 상태를 만들지 않습니다. 따라서 체크 목록에 보이는 `Claude code review` job의 성공은 리뷰가 끝까지 실행됐다는 뜻일 뿐이고, 판정은 종합 코멘트에서 확인합니다.
+- 리뷰 관점은 `CLAUDE.md`와 이 저장소의 결정 문서를 기준으로 합니다(스펙 근거, 원문 보존, `Asia/Seoul`과 `Clock`, `card_number` 비저장, Boot 4·Jackson 3 관용구, Kotest 규칙 등). 리뷰 job은 테스트를 실행하지 않고 코드 분석만 합니다.
+- 인증: Claude 호출에는 저장소 시크릿 `CLAUDE_CODE_OAUTH_TOKEN`을 쓰고, GitHub API 호출에는 `github_token` 입력으로 넘긴 `GITHUB_TOKEN`을 씁니다. `github_token`을 넘기지 않으면 액션이 OIDC로 Claude GitHub App 토큰을 따로 받는데, 이 토큰에는 job의 `permissions`가 적용되지 않습니다(액션의 `src/github/token.ts`, `docs/security.md`). 그래서 `GITHUB_TOKEN`을 넘겨 권한을 `contents: read`, `pull-requests: write`, `checks: read`, `statuses: read`로 제한합니다. 저장소 설정에서 GitHub Actions의 PR 승인이 꺼져 있으므로(`can_approve_pull_request_reviews: false`), 리뷰 job은 PR을 승인할 수 없습니다. 코멘트 작성자는 `github-actions[bot]`으로 표시됩니다.
+- 공개 저장소에 맞춘 설정: 액션은 포크에서 온 PR을 기본값으로 건너뛰고(`allow_fork_prs` 기본값 `false`), 쓰기 권한이 없는 사용자가 실행하면 리뷰를 거부합니다. `show_full_output`은 도구 실행 결과 전체를 Actions 로그에 남기므로 켜지 않습니다.
+- 러너는 `ubuntu-24.04`, `actions/checkout`은 `ci.yml`과 같은 v7을 씁니다.
+- 추론: `github_token`을 넘기면 액션이 OIDC 토큰 교환을 하지 않으므로, 워크플로 파일이 기본 브랜치의 파일과 같아야 한다는 교환 단계의 검사도 거치지 않습니다. 그래서 이 워크플로를 추가하는 PR에서도 리뷰가 실행됩니다(확인 필요, 첫 PR에서 확인).
+- 워크플로 파일은 로컬에서 YAML 구조와 액션 입력 이름만 확인했고, 실제 실행은 첫 PR에서 확인합니다.
 
 ## 출처
 
@@ -370,3 +382,6 @@ CI(GitHub Actions)
 - https://github.com/actions/setup-java/releases (v6.3.0)
 - https://github.com/gradle/actions/releases (v6.4.1)
 - https://github.com/gradle/actions/blob/v6.4.1/docs/setup-gradle.md
+- https://github.com/anthropics/claude-code-action/blob/v1/action.yml
+- https://github.com/anthropics/claude-code-action/blob/v1/docs/security.md
+- https://github.com/anthropics/claude-code-action/blob/v1/src/github/token.ts

@@ -32,7 +32,7 @@
 | 부하 테스트 | k6(`grafana/k6:2.4.0`) |
 | 관측성 | Micrometer, Prometheus(`prom/prometheus:v3.13.5`) |
 | 로컬 실행 | Docker Compose(Spring Boot Docker Compose 지원) |
-| CI | GitHub Actions(`.github/workflows/ci.yml`, PR과 `main` 푸시마다 `./gradlew build`) |
+| CI | GitHub Actions(`.github/workflows/ci.yml`, PR과 `main` 푸시마다 `./gradlew build`). PR 자동 리뷰는 `.github/workflows/claude-review.yml` |
 
 - Spring Boot BOM이 관리하는 의존성에는 버전을 적지 않습니다. BOM 밖에 있는 Kotest만 `kotest-bom`으로 고정합니다.
 - Docker 이미지는 `latest`를 쓰지 않고 `docs/05-tech-stack.md`에 적은 태그로 고정합니다. `compose.yaml`과 Testcontainers 설정(`src/test/kotlin/.../support/TestcontainersConfiguration.kt`)의 PostgreSQL 태그와 시간대 설정은 같게 유지합니다.
