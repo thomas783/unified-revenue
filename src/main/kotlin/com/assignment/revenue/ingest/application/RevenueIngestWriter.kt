@@ -6,7 +6,7 @@ import com.assignment.revenue.ingest.domain.RecordStatus
 import com.assignment.revenue.ingest.domain.RevenueRecord
 import com.assignment.revenue.ingest.persistence.NotificationRow
 import com.assignment.revenue.ingest.persistence.RevenueIngestRepository
-import com.assignment.revenue.notification.FirstSaleNotificationPayloadFactory
+import com.assignment.revenue.notification.application.FirstSaleNotificationPayloadFactory
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional

@@ -1,4 +1,4 @@
-package com.assignment.revenue.notification
+package com.assignment.revenue.notification.domain
 
 import com.assignment.revenue.config.KST
 import com.assignment.revenue.ingest.domain.RevenueRecord

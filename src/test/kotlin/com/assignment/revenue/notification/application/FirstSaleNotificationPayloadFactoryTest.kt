@@ -1,6 +1,7 @@
-package com.assignment.revenue.notification
+package com.assignment.revenue.notification.application
 
 import com.assignment.revenue.ingest.domain.ChannelDetail
+import com.assignment.revenue.notification.domain.FirstSaleNotificationPayload
 import com.assignment.revenue.support.TestcontainersConfiguration
 import com.assignment.revenue.support.revenueRecord
 import io.kotest.core.extensions.ApplyExtension
