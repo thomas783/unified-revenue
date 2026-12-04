@@ -31,7 +31,7 @@ class DepositDateEnricher(
     fun enrichBatch(): Int {
         val targets = depositTargetRepository.findPendingForUpdate(Limit.of(depositEnrichmentProperties.batchSize))
         if (targets.isEmpty()) return 0
-        val calendar = BusinessDayCalendar(holidayRepository.findAll().mapTo(HashSet()) { it.holidayDate })
+        val calendar = BusinessDayCalendar(holidayRepository.findAll().map { it.holidayDate }.toSet())
         val calculatedAt = OffsetDateTime.now(clock)
         targets.forEach { it.recordDepositDate(calendar.plusBusinessDays(it.businessDate, DEPOSIT_BUSINESS_DAYS), calculatedAt) }
         // 바뀐 엔티티는 커밋할 때 배치 UPDATE로 반영된다. 그 전에 지연을 넣어 느린 저장을 재현한다.

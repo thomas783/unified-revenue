@@ -16,7 +16,7 @@ data class FirstSaleNotificationPayload(
 ) {
     /** 콘솔에 출력할 두 줄 문구(과제 §3.1, docs/SPEC_DECISIONS.md S-15). 첫 줄은 제목, 둘째 줄은 본문이고 금액에는 천 단위 쉼표를 붙인다. */
     fun toMessage(): String =
-        "$TITLE\n$businessName 사장님, $transactedTime ${channelName}에서 ${String.format(Locale.ROOT, "%,d", amount)}원 매출이 발생했어요. " +
+        "$TITLE\n$businessName 사장님, $transactedTime ${channelName}에서 ${"%,d".format(Locale.ROOT, amount)}원 매출이 발생했어요. " +
             "오늘도 힘내세요!"
 
     companion object {
