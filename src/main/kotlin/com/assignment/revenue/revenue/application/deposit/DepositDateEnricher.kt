@@ -26,11 +26,11 @@ class DepositDateEnricher(
     private val clock: Clock,
 ) {
 
-    /** PENDING 행을 한 묶음 잠가 입금예정일을 채운다. 처리한 행 수를 돌려준다. */
+    /** afterId보다 큰 id의 PENDING 행을 한 묶음 잠가 입금예정일을 채운다. 처리한 행의 id를 오름차순으로 돌려준다. */
     @Transactional
-    fun enrichBatch(): Int {
-        val targets = depositTargetRepository.findPendingForUpdate(Limit.of(depositEnrichmentProperties.batchSize))
-        if (targets.isEmpty()) return 0
+    fun enrichBatch(afterId: Long): List<Long> {
+        val targets = depositTargetRepository.findPendingForUpdate(afterId, Limit.of(depositEnrichmentProperties.batchSize))
+        if (targets.isEmpty()) return emptyList()
         val calendar = BusinessDayCalendar(holidayRepository.findAll().map { it.holidayDate }.toSet())
         val calculatedAt = OffsetDateTime.now(clock)
         targets.forEach { it.recordDepositDate(calendar.plusBusinessDays(it.businessDate, DEPOSIT_BUSINESS_DAYS), calculatedAt) }
@@ -38,7 +38,7 @@ class DepositDateEnricher(
         val delay = depositEnrichmentProperties.simulatedDelay
         if (!delay.isZero) Thread.sleep(delay)
         record(targets)
-        return targets.size
+        return targets.map { it.id }
     }
 
     /** 계산한 행을 상태(승인, 취소)별로 센다. */

@@ -5,6 +5,8 @@ import com.assignment.revenue.support.runConcurrently
 import io.kotest.core.extensions.ApplyExtension
 import io.kotest.core.spec.style.BehaviorSpec
 import io.kotest.extensions.spring.SpringExtension
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.boot.test.context.SpringBootTest
@@ -61,10 +63,10 @@ class DepositDateEnricherTest(
             val canceledBefore = calculated("CANCELED")
             repeat(3) { insert("M$it", "2026-11-27") }
             insert("M0", "2026-11-27", status = "CANCELED")
-            val processed = depositDateEnricher.enrichBatch()
+            val processed = depositDateEnricher.enrichBatch(afterId = 0)
 
-            then("처리한 행 수를 돌려주고, 지표는 행의 상태(승인, 취소)별로 센다") {
-                processed shouldBe 4
+            then("처리한 행의 id를 돌려주고, 지표는 행의 상태(승인, 취소)별로 센다") {
+                processed shouldHaveSize 4
                 calculated("APPROVED") - approvedBefore shouldBe 3.0
                 calculated("CANCELED") - canceledBefore shouldBe 1.0
             }
@@ -73,8 +75,20 @@ class DepositDateEnricherTest(
         `when`("보강할 행이 없으면") {
             reset()
 
-            then("아무것도 하지 않고 0을 돌려준다") {
-                depositDateEnricher.enrichBatch() shouldBe 0
+            then("아무것도 하지 않고 빈 목록을 돌려준다") {
+                depositDateEnricher.enrichBatch(afterId = 0).shouldBeEmpty()
+            }
+        }
+
+        `when`("앞 묶음의 마지막 id를 넘기면") {
+            reset()
+            val first = insert("K1", "2026-11-27")
+            val second = insert("K2", "2026-11-27")
+            val processed = depositDateEnricher.enrichBatch(afterId = first)
+
+            then("그보다 큰 id의 행만 처리하고, 앞의 행은 다음 주기가 처음부터 읽을 때 처리하도록 남긴다") {
+                processed shouldBe listOf(second)
+                deposit(first)["deposit_status"] shouldBe "PENDING"
             }
         }
 
@@ -85,7 +99,7 @@ class DepositDateEnricherTest(
             val yearEnd = insert("D3", "2026-12-30")
             val needs2028 = insert("D4", "2027-12-30")
             val cancel = insert("D1", "2026-11-27", status = "CANCELED")
-            depositDateEnricher.enrichBatch()
+            depositDateEnricher.enrichBatch(afterId = 0)
 
             then("business_date 다음 날부터 주말과 공휴일을 빼고 두 번째 영업일을 채운다") {
                 deposit(friday) shouldBe
@@ -108,7 +122,7 @@ class DepositDateEnricherTest(
             repeat(300) { insert("C$it", "2026-11-27") }
             // 스레드마다 처리할 행이 없을 때까지(최대 100묶음) 묶음을 돌리고, 처리한 행 수를 더한다.
             val processed = runConcurrently(threads = 4) {
-                generateSequence { depositDateEnricher.enrichBatch().takeIf { it > 0 } }.take(100).sum()
+                generateSequence { depositDateEnricher.enrichBatch(afterId = 0).size.takeIf { it > 0 } }.take(100).sum()
             }.sum()
             val done = jdbcTemplate.queryForObject<Long>("SELECT count(*) FROM revenue WHERE deposit_status = 'DONE'")
 
