@@ -44,7 +44,7 @@ class DepositDateEnricherTest(
 
     fun deposit(id: Long): Map<String, Any?> = jdbcTemplate.queryForMap(
         """
-        SELECT deposit_status, deposit_date::text AS deposit_date, deposit_waiting_year, deposit_attempts,
+        SELECT deposit_status, deposit_date::text AS deposit_date, deposit_attempts,
                deposit_calculated_at IS NOT NULL AS calculated
         FROM revenue WHERE id = ?
         """.trimIndent(),
@@ -64,7 +64,7 @@ class DepositDateEnricherTest(
 
             then("business_date 다음 날부터 주말과 공휴일을 빼고 두 번째 영업일을 채운다") {
                 deposit(friday) shouldBe
-                    mapOf("deposit_status" to "DONE", "deposit_date" to "2026-12-01", "deposit_waiting_year" to null, "deposit_attempts" to 1, "calculated" to true)
+                    mapOf("deposit_status" to "DONE", "deposit_date" to "2026-12-01", "deposit_attempts" to 1, "calculated" to true)
                 deposit(christmasEve)["deposit_date"] shouldBe "2026-12-29"
                 deposit(yearEnd)["deposit_date"] shouldBe "2027-01-04"
             }
@@ -73,29 +73,8 @@ class DepositDateEnricherTest(
                 deposit(cancel)["deposit_date"] shouldBe "2026-12-01"
             }
 
-            then("공휴일이 적재되지 않은 연도에 닿으면 WAITING_CALENDAR와 그 연도를 남긴다") {
-                deposit(needs2028) shouldBe
-                    mapOf("deposit_status" to "WAITING_CALENDAR", "deposit_date" to null, "deposit_waiting_year" to 2028, "deposit_attempts" to 1, "calculated" to false)
-            }
-        }
-
-        `when`("기다리던 연도의 공휴일이 들어온 뒤 다시 돌리면") {
-            reset()
-            val needs2028 = insert("W1", "2027-12-30")
-            depositDateEnricher.enrichBatch()
-            val requeued = try {
-                jdbcTemplate.update("INSERT INTO holiday (holiday_date, name) VALUES ('2028-01-01', '1월 1일')")
-                depositDateEnricher.requeueWaiting().also { depositDateEnricher.enrichBatch() }
-            } finally {
-                jdbcTemplate.update("DELETE FROM holiday WHERE holiday_date = '2028-01-01'")
-            }
-            val after = deposit(needs2028)
-
-            then("대기 행을 PENDING으로 되돌려 계산한다") {
-                requeued shouldBe 1
-                after["deposit_status"] shouldBe "DONE"
-                after["deposit_date"] shouldBe "2028-01-03"
-                after["deposit_attempts"] shouldBe 2
+            then("공휴일이 적재되지 않은 연도도 기다리지 않고 주말만 빼고 채운다") {
+                deposit(needs2028)["deposit_date"] shouldBe "2028-01-03"
             }
         }
 

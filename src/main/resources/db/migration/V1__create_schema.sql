@@ -21,30 +21,25 @@ CREATE TABLE IF NOT EXISTS revenue (
     deposit_status        varchar(20)  NOT NULL DEFAULT 'PENDING',
     deposit_date          date,
     deposit_attempts      integer      NOT NULL DEFAULT 0,
-    deposit_waiting_year  integer,
     deposit_calculated_at timestamptz,
     CONSTRAINT pk_revenue PRIMARY KEY (id),
     CONSTRAINT uk_revenue_source_txn_status UNIQUE (source, source_txn_id, status),
     CONSTRAINT ck_revenue_status CHECK (status IN ('APPROVED', 'CANCELED')),
     CONSTRAINT ck_revenue_revenue_type CHECK (revenue_type IN ('CARD', 'DELIVERY_APP', 'ONLINE_SHOPPING')),
-    CONSTRAINT ck_revenue_deposit_status CHECK (deposit_status IN ('PENDING', 'DONE', 'FAILED', 'WAITING_CALENDAR')),
-    CONSTRAINT ck_revenue_deposit_date CHECK ((deposit_status = 'DONE') = (deposit_date IS NOT NULL)),
-    CONSTRAINT ck_revenue_deposit_waiting_year CHECK ((deposit_status = 'WAITING_CALENDAR') = (deposit_waiting_year IS NOT NULL))
+    CONSTRAINT ck_revenue_deposit_status CHECK (deposit_status IN ('PENDING', 'DONE', 'FAILED')),
+    CONSTRAINT ck_revenue_deposit_date CHECK ((deposit_status = 'DONE') = (deposit_date IS NOT NULL))
 );
 
 ALTER SEQUENCE revenue_id_seq OWNED BY revenue.id;
 
 CREATE INDEX IF NOT EXISTS ix_revenue_deposit_pending
     ON revenue (id) WHERE deposit_status = 'PENDING';
-CREATE INDEX IF NOT EXISTS ix_revenue_deposit_waiting_calendar
-    ON revenue (deposit_waiting_year, id) WHERE deposit_status = 'WAITING_CALENDAR';
 
 COMMENT ON TABLE revenue IS '매출. 모든 채널의 승인과 취소 레코드를 같은 형태로 담고, 같은 거래의 승인과 취소는 status가 다른 두 행이다.';
 COMMENT ON COLUMN revenue.status IS '표준 포맷의 status(APPROVED, CANCELED). 유일 키(source, source_txn_id, status)의 일부다.';
 COMMENT ON COLUMN revenue.raw_payload IS '받은 레코드 원문에서 card_number를 뺀 것';
 COMMENT ON COLUMN revenue.created_at IS '저장 시각. 적재 완료 시점의 근사값으로 알림 지연을 잰다.';
 COMMENT ON COLUMN revenue.deposit_date IS '입금예정일. 취소 행에서는 차감(상계) 예정일이다. 별도 스케줄러가 business_date 기준 +2 영업일로 채운다.';
-COMMENT ON COLUMN revenue.deposit_waiting_year IS 'WAITING_CALENDAR일 때, 공휴일 데이터가 없어 계산하지 못한 연도';
 
 -- 첫 매출 알림 대기 행(트랜잭셔널 아웃박스). 사업장·영업일마다 한 행만 생긴다.
 CREATE SEQUENCE IF NOT EXISTS first_sale_notification_id_seq INCREMENT BY 50;
@@ -87,7 +82,7 @@ CREATE TABLE IF NOT EXISTS holiday (
     CONSTRAINT pk_holiday PRIMARY KEY (holiday_date)
 );
 
-COMMENT ON TABLE holiday IS '관공서 공휴일. 어떤 연도의 행이 하나도 없으면 그 연도는 아직 적재되지 않은 것으로 본다.';
+COMMENT ON TABLE holiday IS '관공서 공휴일. 여기 없는 평일은 영업일로 센다. 다음 연도 공휴일은 연말 전에 넣는다.';
 
 -- 2026년과 2027년 관공서 공휴일.
 -- 2026년: docs/DOMAIN_NOTES.md T03 (인사혁신처 2026-04-29 보도자료로 노동절·제헌절 공휴일 지정을 반영)

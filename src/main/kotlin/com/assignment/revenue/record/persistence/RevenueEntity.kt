@@ -93,10 +93,6 @@ class RevenueEntity {
     var depositAttempts: Int = 0
         protected set
 
-    @Column(name = "deposit_waiting_year")
-    var depositWaitingYear: Int? = null
-        protected set
-
     @Column(name = "deposit_calculated_at")
     var depositCalculatedAt: OffsetDateTime? = null
         protected set
@@ -106,20 +102,6 @@ class RevenueEntity {
         depositAttempts += 1
         depositStatus = DepositStatus.DONE
         this.depositDate = depositDate
-        depositWaitingYear = null
         depositCalculatedAt = calculatedAt
-    }
-
-    /** 공휴일 데이터가 없는 연도에 닿아 계산하지 못했으므로, 그 연도의 공휴일이 들어올 때까지 기다리게 둔다(docs/ERD.md E-11). */
-    fun recordWaitingCalendar(year: Int) {
-        depositAttempts += 1
-        depositStatus = DepositStatus.WAITING_CALENDAR
-        depositWaitingYear = year
-    }
-
-    /** 기다리던 연도의 공휴일이 들어왔으므로 다시 계산하도록 되돌린다. */
-    fun requeueDeposit() {
-        depositStatus = DepositStatus.PENDING
-        depositWaitingYear = null
     }
 }

@@ -23,13 +23,4 @@ interface DepositTargetRepository : JpaRepository<RevenueEntity, Long> {
             "where r.depositStatus = com.assignment.revenue.record.domain.DepositStatus.PENDING order by r.id",
     )
     fun findPendingForUpdate(limit: Limit): List<RevenueEntity>
-
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @QueryHints(QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
-    @Query(
-        "select r from RevenueEntity r " +
-            "where r.depositStatus = com.assignment.revenue.record.domain.DepositStatus.WAITING_CALENDAR " +
-            "and r.depositWaitingYear in :years order by r.id",
-    )
-    fun findWaitingCalendarForUpdate(years: Collection<Int>, limit: Limit): List<RevenueEntity>
 }

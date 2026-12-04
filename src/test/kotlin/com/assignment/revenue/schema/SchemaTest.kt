@@ -163,14 +163,8 @@ class SchemaTest(
                 }
             }
 
-            then("WAITING_CALENDAR인데 기다리는 연도가 없으면 막힌다") {
-                shouldThrow<DataIntegrityViolationException> {
-                    jdbcTemplate.update("UPDATE revenue SET deposit_status = 'WAITING_CALENDAR'")
-                }
-            }
-
-            then("기다리는 연도를 함께 적으면 바뀐다") {
-                jdbcTemplate.update("UPDATE revenue SET deposit_status = 'WAITING_CALENDAR', deposit_waiting_year = 2028") shouldBe 1
+            then("입금예정일을 함께 적으면 바뀐다") {
+                jdbcTemplate.update("UPDATE revenue SET deposit_status = 'DONE', deposit_date = '2026-12-01'") shouldBe 1
             }
         }
 
@@ -179,10 +173,9 @@ class SchemaTest(
                 "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public'",
             ).associate { (it["indexname"] as String) to (it["indexdef"] as String) }
 
-            then("보강 대기, 달력 대기, 출력 대기 행만 담는 부분 인덱스가 있다") {
+            then("보강 대기와 출력 대기 행만 담는 부분 인덱스가 있다") {
                 indexes.keys shouldContainAll listOf(
                     "ix_revenue_deposit_pending",
-                    "ix_revenue_deposit_waiting_calendar",
                     "ix_first_sale_unprinted",
                 )
                 indexes.getValue("ix_revenue_deposit_pending") shouldContain "WHERE"
