@@ -109,18 +109,25 @@ class DepositDateEnricherTest(
             val threads = 4
             val start = CountDownLatch(1)
             val executor = Executors.newFixedThreadPool(threads)
+            var processed = 0
             try {
                 val futures = (1..threads).map {
                     executor.submit(
                         Callable {
                             start.await()
+                            var processed = 0
                             var rounds = 0
-                            while (depositDateEnricher.enrichBatch(DepositTable.REVENUE) > 0 && rounds++ < 100) Unit
+                            while (rounds++ < 100) {
+                                val count = depositDateEnricher.enrichBatch(DepositTable.REVENUE)
+                                if (count == 0) break
+                                processed += count
+                            }
+                            processed
                         },
                     )
                 }
                 start.countDown()
-                futures.forEach { it.get() }
+                processed = futures.sumOf { it.get() }
             } finally {
                 executor.shutdown()
             }
@@ -129,6 +136,9 @@ class DepositDateEnricherTest(
             )
 
             then("행을 나눠 가져가 모든 행을 한 번씩만 계산한다") {
+                // 같은 행을 두 스레드가 처리하면 처리한 행 수의 합이 300을 넘는다. 엔티티는 읽은 시도 횟수에 1을 더해 쓰므로
+                // 겹쳐 처리해도 횟수가 1로 남을 수 있어, 횟수만으로는 겹친 처리를 잡지 못한다.
+                processed shouldBe 300
                 summary["done"] shouldBe 300L
                 summary["max_attempts"] shouldBe 1
             }
