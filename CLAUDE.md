@@ -26,7 +26,7 @@ JDK 21을 씁니다. Gradle 툴체인이 21로 고정되어 있고, Docker가 �
 
 ### 패키지와 의존 방향
 
-기능 패키지는 `ingest`(적재 API), `notification`(첫 매출 알림), `deposit`(입금예정일 보강), `record`(여러 기능이 함께 쓰는 매출 레코드 타입과 테이블 매핑), `business`(사업장), `config`입니다. 의존은 한 방향으로만 흐릅니다. `ingest`는 `notification`과 `record`에, `notification`은 `record`와 `business`에, `deposit`은 `record`에 의존하고, `record`는 다른 기능 패키지에 의존하지 않습니다. 순환 의존은 허용하지 않습니다. 두 기능이 서로를 필요로 하면 함께 쓰는 타입을 더 아래 패키지로 내립니다. 구체 구조와 흐름은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)에 있습니다.
+기능 패키지는 `ingest`(적재 API), `notification`(첫 매출 알림), `deposit`(입금예정일 보강), `record`(여러 기능이 함께 쓰는 매출 레코드 타입과 테이블 매핑), `business`(사업장)입니다. 그 밖에 공용 상수(시간대)를 두는 `common`과 스프링 설정을 두는 `config`가 있고, `common`은 다른 패키지에 의존하지 않습니다. 의존은 한 방향으로만 흐릅니다. `ingest`는 `notification`과 `record`에, `notification`은 `record`와 `business`에, `deposit`은 `record`에 의존하고, `record`는 다른 기능 패키지에 의존하지 않습니다. 순환 의존은 허용하지 않습니다. 두 기능이 서로를 필요로 하면 함께 쓰는 타입을 더 아래 패키지로 내립니다. 구체 구조와 흐름은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)에 있습니다.
 
 기능 패키지 안은 역할에 따라 `api`(컨트롤러, 요청·응답 DTO, 예외 처리기), `application`(서비스, 입력 검증, 처리 결과와 예외), `domain`(도메인 타입), `persistence`(엔티티, 리포지토리, 행 타입)로 나눕니다. 파일이 몇 개뿐인 패키지는 나누지 않습니다.
 
@@ -87,7 +87,7 @@ API 응답과 알림 대기 행 `payload`의 JSON 키는 요청 형식(과제 �
 
 ### 시간
 
-시간대는 `Asia/Seoul`로 명시하고, 현재 시각은 주입할 수 있는 `Clock`으로 읽습니다. 시간대 값은 `config/Kst.kt`의 `KST` 상수를 쓰고 `ZoneId.of("Asia/Seoul")`을 다시 만들지 않습니다. JVM 기본 시간대와 PostgreSQL 시간대도 `Asia/Seoul`로 맞추고, 시각 컬럼은 `timestamptz`로 둡니다([D-09](docs/DESIGN_DECISIONS.md)). 예외는 알림 지연을 재는 두 시각(`revenue.created_at`, `first_sale_notification.printed_at`)입니다. 인스턴스 사이의 시계 차이가 들어가지 않도록 둘 다 DB 시계(`clock_timestamp()`)로 기록합니다([D-06](docs/DESIGN_DECISIONS.md)).
+시간대는 `Asia/Seoul`로 명시하고, 현재 시각은 주입할 수 있는 `Clock`으로 읽습니다. 시간대 값은 `common/Kst.kt`의 `KST` 상수를 쓰고 `ZoneId.of("Asia/Seoul")`을 다시 만들지 않습니다. JVM 기본 시간대와 PostgreSQL 시간대도 `Asia/Seoul`로 맞추고, 시각 컬럼은 `timestamptz`로 둡니다([D-09](docs/DESIGN_DECISIONS.md)). 예외는 알림 지연을 재는 두 시각(`revenue.created_at`, `first_sale_notification.printed_at`)입니다. 인스턴스 사이의 시계 차이가 들어가지 않도록 둘 다 DB 시계(`clock_timestamp()`)로 기록합니다([D-06](docs/DESIGN_DECISIONS.md)).
 
 ### 민감 필드
 

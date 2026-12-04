@@ -1,4 +1,4 @@
-package com.assignment.revenue.config
+package com.assignment.revenue.common
 
 import java.time.ZoneId
 

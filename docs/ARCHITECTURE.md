@@ -27,7 +27,8 @@ com.assignment.revenue
 │   ├── domain/        RevenueRecord, RecordKey, RevenueRowKey, RecordStatus, RevenueType, ChannelDetail, DepositStatus
 │   └── persistence/   revenue 매핑(RevenueEntity, 승인 행과 취소 행을 status로 구분)
 ├── business/          사업장 엔티티와 리포지토리(알림의 상호명)
-└── config/            시간대(KST, Clock), 비동기 실행, 주기 작업 스위치, 동시 실행 제한
+├── common/            여러 기능이 함께 쓰는 상수: 시간대(KST)
+└── config/            스프링 설정: Clock, 비동기 실행, 주기 작업 스위치, 동시 실행 제한
 ```
 
 기능 사이의 의존은 한 방향입니다.
@@ -40,7 +41,7 @@ ingest ──────▶ notification ──────▶ business
 
 - `ingest`가 `notification`에 의존하는 것은 적재 트랜잭션이 아웃박스 행을 만들기 때문입니다. 문구 재료는 `notification`의 팩토리가 만들고, 적재는 커밋 이벤트(`FirstSaleNotificationsEnqueuedEvent`)를 발행합니다. `notification`은 `ingest`를 모릅니다.
 - `record`는 가장 아래 층입니다. 적재의 입력이면서 알림의 재료인 `RevenueRecord`와, 보강과 알림이 함께 읽는 매출 테이블 매핑을 둡니다. 다른 기능 패키지에 의존하지 않습니다.
-- 모든 기능은 `config`의 시간대 상수와 `Clock`을 쓸 수 있습니다.
+- 모든 기능은 `common`의 시간대 상수와 `config`가 등록한 `Clock`을 쓸 수 있습니다. `common`은 다른 패키지에 의존하지 않습니다.
 
 ## 핵심 흐름
 

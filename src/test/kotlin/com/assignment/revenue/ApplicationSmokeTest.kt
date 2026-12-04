@@ -1,6 +1,6 @@
 package com.assignment.revenue
 
-import com.assignment.revenue.config.KST
+import com.assignment.revenue.common.KST
 import com.assignment.revenue.support.TestcontainersConfiguration
 import io.kotest.core.extensions.ApplyExtension
 import io.kotest.core.spec.style.BehaviorSpec
