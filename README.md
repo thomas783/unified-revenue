@@ -5,7 +5,7 @@
 ## 현재 상태 (2026-12-04)
 
 - 프로젝트 골격(Gradle 프로젝트, `compose.yaml`, 스모크 테스트, GitHub Actions CI)을 추가했습니다. 첫 Flyway 마이그레이션(스키마, 2026·2027년 공휴일)도 추가했습니다. 적재 API(`POST /api/v1/revenues`)를 추가했습니다. 알림 대기 행을 콘솔에 출력하는 디스패처도 추가했습니다. 입금예정일(+2 영업일)을 채우는 보강 스케줄러도 추가했습니다.
-- 기술 스택([docs/TECH_STACK.md](./docs/TECH_STACK.md))과 설계 쟁점([docs/DESIGN_DECISIONS](./docs/DESIGN_DECISIONS.md))은 대부분 정했습니다. 스펙 해석([docs/SPEC_DECISIONS](./docs/SPEC_DECISIONS.md))은 현업 답변을 받은 뒤 남은 항목까지 결정했고, 주요 선택과 이유는 아래 "주요 선택" 절에 있습니다.
+- 기술 스택([docs/TECH_STACK.md](./docs/TECH_STACK.md))과 설계 쟁점([docs/DESIGN_DECISIONS](./docs/DESIGN_DECISIONS.md))은 대부분 정했습니다. 스펙 해석([docs/SPEC_DECISIONS](./docs/SPEC_DECISIONS.md))은 현업 답변을 받은 뒤 남은 항목까지 결정했고, 주요 선택과 이유는 아래 "핵심 설계 요약" 절에 있습니다.
 
 ## 기술 스택
 
@@ -22,9 +22,50 @@
 
 각 기술을 고른 근거와 고정한 버전은 [docs/TECH_STACK.md](./docs/TECH_STACK.md)에 있습니다.
 
-## 주요 선택
+## 빌드와 실행
 
-과제 정의서와 샘플만으로 정할 수 없었던 부분은 현업 담당자에게 질문했습니다. 답변은 "알림 지연은 4장의 '적재 완료부터 콘솔 출력까지 p95 10초 이내'를 기준으로 보고, 그 밖에는 별도 조건이 없으니 필요한 가정을 두고 진행하라"는 것이었습니다([docs/PRACTITIONER_QUESTIONS](./docs/PRACTITIONER_QUESTIONS.md)). 그래서 아래처럼 정했습니다. 근거 열의 S-NN은 [docs/SPEC_DECISIONS](./docs/SPEC_DECISIONS.md), D-NN은 [docs/DESIGN_DECISIONS](./docs/DESIGN_DECISIONS.md), E-NN은 [docs/ERD](./docs/ERD.md)의 항목이며, 선택지와 트레이드오프는 그 문서에 있습니다.
+### 사전 준비
+
+| 필요한 것 | 용도 | 비고 |
+|---|---|---|
+| Docker Desktop(또는 Docker Engine과 Docker Compose 2.2.0 이상) | 로컬 실행 시 PostgreSQL·Prometheus, 테스트 시 Testcontainers, 부하 테스트 시 k6 | 명령을 실행하기 전에 Docker 데몬이 켜져 있어야 합니다. |
+| JDK 17 이상 | Gradle wrapper 실행 | 빌드와 테스트는 Gradle 툴체인이 고정한 JDK 21로 실행합니다. 로컬에 JDK 21이 없으면 Gradle이 내려받습니다. |
+
+Gradle, PostgreSQL, Prometheus, k6는 따로 설치하지 않아도 됩니다.
+
+### 빌드
+
+```bash
+./gradlew build
+```
+
+컴파일과 전체 테스트를 실행합니다. CI도 같은 명령을 씁니다.
+
+### 실행
+
+```bash
+./gradlew bootRun
+```
+
+- Spring Boot의 Docker Compose 지원이 `compose.yaml`의 PostgreSQL과 Prometheus 컨테이너를 띄우고, DB 접속 정보를 애플리케이션에 자동으로 연결합니다.
+- 애플리케이션이 시작할 때 Flyway가 `src/main/resources/db/migration`의 마이그레이션(스키마와 공휴일)을 적용하고, Hibernate가 엔티티와 스키마가 맞는지 검증합니다(`ddl-auto=validate`).
+- `bootRun`은 `local` 프로파일로 실행됩니다. 이 프로파일에서는 `src/main/resources/db/seed`의 과제 샘플 사업장(상호명 세 건)도 함께 넣습니다. 운영에는 사업장 테이블이 이미 채워져 있다고 가정하므로, 샘플 데이터는 운영 마이그레이션 위치에 두지 않았습니다([docs/ERD](./docs/ERD.md) E-6).
+- 주기 작업은 로그로 확인합니다. 입금예정일 보강 스케줄러는 행을 처리한 주기마다 `Enriched deposit dates: table=revenue, rows=N` 로그를 남깁니다. 알림 디스패처의 주기 조회는 커밋 직후 출력이 놓친 행을 출력했을 때만 로그를 남기고, 평소에는 커밋 직후 출력이 바로 콘솔에 알림을 씁니다.
+- 과제 샘플은 영업일이 2026-11-26과 11-27이라, 그대로 보내면 매출만 저장되고 첫 매출 알림은 나오지 않습니다([docs/PRACTITIONER_QUESTIONS](./docs/PRACTITIONER_QUESTIONS.md) H-14). 알림을 보려면 `business_date`와 `transacted_at`을 오늘 날짜로 바꿔 보냅니다.
+- 시간대는 모두 KST입니다. 애플리케이션은 시작할 때 JVM 기본 시간대를 `Asia/Seoul`로 바꾸고, PostgreSQL 컨테이너도 `timezone=Asia/Seoul`로 뜹니다([docs/DESIGN_DECISIONS](./docs/DESIGN_DECISIONS.md) D-09).
+- DB에 직접 접속하려면 `docker compose exec postgres psql -U revenue -d revenue`를 실행합니다. PostgreSQL의 호스트 포트는 실행할 때마다 임의로 정해집니다.
+- 애플리케이션을 멈추면(`Ctrl+C`) 컨테이너도 멈춥니다(`docker compose stop`). 컨테이너까지 지우려면 `docker compose down`을 실행합니다.
+
+| 주소 | 내용 |
+|---|---|
+| http://localhost:8080 | 애플리케이션. API는 아래 "API" 절에 있습니다. |
+| http://localhost:8080/actuator/health | 상태 확인 |
+| http://localhost:8080/actuator/prometheus | Micrometer 지표(Prometheus 형식) |
+| http://localhost:9090 | Prometheus. `prometheus/prometheus.yml` 설정에 따라 `/actuator/prometheus`에서 애플리케이션 지표를 5초 간격으로 수집합니다. |
+
+## 핵심 설계 요약
+
+과제 정의서와 샘플만으로 정할 수 없었던 부분은 현업 담당자에게 질문했습니다. 답변은 "알림 지연은 4장의 '적재 완료부터 콘솔 출력까지 p95 10초 이내'를 기준으로 보고, 그 밖에는 별도 조건이 없으니 필요한 가정을 두고 진행하라"는 것이었습니다([docs/PRACTITIONER_QUESTIONS](./docs/PRACTITIONER_QUESTIONS.md)). 이 답변에 따라 아래처럼 정했습니다. 근거 열의 S-NN은 [docs/SPEC_DECISIONS](./docs/SPEC_DECISIONS.md), D-NN은 [docs/DESIGN_DECISIONS](./docs/DESIGN_DECISIONS.md), E-NN은 [docs/ERD](./docs/ERD.md)의 항목이고, 선택지와 트레이드오프는 각 문서에 있습니다.
 
 | 항목 | 선택 | 이유 | 근거 |
 |---|---|---|---|
@@ -46,42 +87,9 @@
 | 시간대 | JVM, DB, Clock 모두 Asia/Seoul. 시각 컬럼은 timestamptz | "오늘"과 영업일 판정이 실행 환경에 따라 달라지지 않습니다. | D-09 |
 | 범위 밖 | 만나서결제와 카드 승인의 이중 적재 | 두 레코드의 ID가 달라 추정 매칭이 필요하고, 오탐 위험이 큽니다. | S-11 |
 
-## 사전 준비
+## API
 
-| 필요한 것 | 용도 | 비고 |
-|---|---|---|
-| Docker Desktop(또는 Docker Engine과 Docker Compose 2.2.0 이상) | 로컬 실행 시 PostgreSQL·Prometheus, 테스트 시 Testcontainers, 부하 테스트 시 k6 | 명령을 실행하기 전에 Docker 데몬이 켜져 있어야 합니다. |
-| JDK 17 이상 | Gradle wrapper 실행 | 빌드와 테스트는 Gradle 툴체인이 고정한 JDK 21로 실행합니다. 로컬에 JDK 21이 없으면 Gradle이 내려받습니다. |
-
-Gradle, PostgreSQL, Prometheus, k6는 따로 설치하지 않아도 됩니다.
-
-## 실행
-
-```bash
-./gradlew bootRun
-```
-
-- Spring Boot의 Docker Compose 지원이 `compose.yaml`의 PostgreSQL과 Prometheus 컨테이너를 띄우고, DB 접속 정보를 애플리케이션에 자동으로 연결합니다.
-- 애플리케이션이 시작할 때 Flyway가 `src/main/resources/db/migration`의 마이그레이션(스키마와 공휴일)을 적용하고, Hibernate가 엔티티와 스키마가 맞는지 검증합니다(`ddl-auto=validate`).
-- `bootRun`은 `local` 프로파일로 실행됩니다. 이 프로파일에서는 `src/main/resources/db/seed`의 과제 샘플 사업장(상호명 세 건)도 함께 넣습니다. 운영에는 사업장 테이블이 이미 채워져 있다고 가정하므로, 샘플 데이터는 운영 마이그레이션 위치에 두지 않았습니다([docs/ERD](./docs/ERD.md) E-6).
-- 주기 작업은 로그로 확인합니다. 입금예정일 보강 스케줄러는 행을 처리한 주기마다 `Enriched deposit dates: table=revenue, rows=N` 로그를 남깁니다. 알림 디스패처의 주기 조회는 커밋 직후 출력이 놓친 행을 출력했을 때만 로그를 남기고, 평소에는 커밋 직후 출력이 바로 콘솔에 알림을 씁니다.
-- 과제 샘플은 영업일이 2026-11-26과 11-27이라, 그대로 보내면 매출만 저장되고 첫 매출 알림은 나오지 않습니다([docs/PRACTITIONER_QUESTIONS](./docs/PRACTITIONER_QUESTIONS.md) H-14). 알림을 보려면 `business_date`와 `transacted_at`을 오늘 날짜로 바꿔 보냅니다.
-- 시간대는 모두 KST입니다. 애플리케이션은 시작할 때 JVM 기본 시간대를 `Asia/Seoul`로 바꾸고, PostgreSQL 컨테이너도 `timezone=Asia/Seoul`로 뜹니다([docs/DESIGN_DECISIONS](./docs/DESIGN_DECISIONS.md) D-09).
-- DB에 직접 접속하려면 `docker compose exec postgres psql -U revenue -d revenue`를 실행합니다. PostgreSQL의 호스트 포트는 실행할 때마다 임의로 정해집니다.
-- 애플리케이션을 멈추면(`Ctrl+C`) 컨테이너도 멈춥니다(`docker compose stop`). 컨테이너까지 지우려면 `docker compose down`을 실행합니다.
-
-| 주소 | 내용 |
-|---|---|
-| http://localhost:8080 | 애플리케이션. API는 아래 "적재 API" 절에 있습니다. |
-| http://localhost:8080/actuator/health | 상태 확인 |
-| http://localhost:8080/actuator/prometheus | Micrometer 지표(Prometheus 형식) |
-| http://localhost:9090 | Prometheus. `prometheus/prometheus.yml` 설정에 따라 `/actuator/prometheus`에서 애플리케이션 지표를 5초 간격으로 수집합니다. |
-
-## 적재 API
-
-### `POST /api/v1/revenues`
-
-과제 정의서 §2의 표준 포맷 매출 레코드(승인과 취소)를 JSON 배열로 받아 적재합니다. 채널이 섞여 있어도 됩니다([docs/DESIGN_DECISIONS](./docs/DESIGN_DECISIONS.md) D-05).
+`POST /api/v1/revenues` 하나가 과제 정의서 §2의 표준 포맷 매출 레코드(승인과 취소)를 JSON 배열로 받습니다. 한 요청에 1,000건까지 보낼 수 있고, 채널이 섞여도 됩니다. 응답은 200이고 레코드마다 CREATED, DUPLICATE, CONFLICT, INVALID 가운데 하나를 돌려줍니다. 잘못된 레코드는 그 건만 INVALID가 되고 나머지는 저장합니다.
 
 ```bash
 curl -X POST http://localhost:8080/api/v1/revenues \
@@ -91,8 +99,6 @@ curl -X POST http://localhost:8080/api/v1/revenues \
         "business_date": "2026-11-27", "card_number": "…"}]'
 ```
 
-응답은 200이고, 레코드마다 결과를 돌려줍니다. `index`는 요청 배열에서의 순번입니다.
-
 ```json
 {
   "summary": {"created": 1, "duplicate": 0, "conflict": 0, "invalid": 0},
@@ -100,30 +106,11 @@ curl -X POST http://localhost:8080/api/v1/revenues \
 }
 ```
 
-| 결과 | 뜻 |
-|---|---|
-| CREATED | 새로 저장했습니다. 승인은 `revenue`, 취소는 `revenue_claim`에 들어갑니다. |
-| DUPLICATE | 같은 키(source, source_txn_id)와 같은 내용의 레코드가 이미 있습니다. 저장하지 않습니다. |
-| CONFLICT | 같은 키인데 내용이 다른 레코드가 이미 있습니다. 저장하지 않고 로그와 지표로 드러냅니다. |
-| INVALID | 공통 필드가 빠졌거나 형식이 틀렸습니다(`status`는 APPROVED, CANCELED만 받습니다). DB에 그대로 저장할 수 없는 값(`source` 30자·`source_txn_id` 100자 초과, U+0000이나 짝 없는 서로게이트가 든 문자열, 4자리가 아닌 연도)도 여기에 해당합니다. 그 레코드만 거부하고 `reason`에 이유를 적습니다. |
+검증 규칙, 결과별 뜻, 오류 응답(400, 503), 재시도와 멱등성은 [docs/API.md](./docs/API.md)에 있습니다.
 
-- 원문은 `card_number`를 뺀 뒤 저장합니다. `card_number`는 어디에도 저장하거나 출력하지 않습니다.
-- 입금예정일은 저장할 때 채우지 않고, 별도 주기 작업이 1초마다 `business_date` 다음 날부터 주말과 공휴일을 빼고 두 번째 영업일로 채웁니다(D-01, S-06~S-08). 취소 행에는 같은 규칙으로 차감 예정일을 채웁니다. 공휴일이 없는 연도에 닿는 행은 `WAITING_CALENDAR`로 두었다가, 그 연도의 공휴일이 들어오면 다시 계산합니다(E-11).
-- 새로 저장한 승인 가운데 오늘(KST) 영업일, 금액 0 초과, 네이버 배송비 라인이 아닌 건으로 사업장·영업일마다 알림 대기 행(`first_sale_notification`)을 하나 만듭니다. 같은 키의 취소가 먼저 와 있는 승인은 건너뛰고, 같은 요청에 있는 그다음 승인으로 만듭니다. 대기 행은 커밋 직후 리스너가 별도 스레드에서 바로 콘솔에 출력하고, 리스너가 놓친 행은 5초 주기 조회가 출력합니다. 문구는 제목 줄과 본문 줄 두 줄입니다(S-15).
-- 본문이 배열이 아니거나 1,000건을 넘으면 요청 전체를 400으로 거부합니다.
-- 레코드 하나의 값 때문에 요청 전체가 실패하지 않도록, DB가 거부하거나 바꿔 저장할 값은 미리 INVALID로 거릅니다. 요청 전체가 실패하는 경우는 400(요청 형식), 503(잠금 충돌), DB 장애 같은 서버 오류뿐입니다.
-- 동시에 들어온 요청과 잠금이 충돌하면 요청 트랜잭션을 최대 3번까지 실행하고, 그래도 실패하면 503을 돌려줍니다. 모든 저장이 멱등이라 같은 요청을 다시 보내도 안전합니다.
+## 지표 확인
 
-지표(`/actuator/prometheus`)는 다음과 같습니다.
-
-| 지표 | 태그 | 뜻 |
-|---|---|---|
-| `revenue_ingest_records_total` | `revenue_type`(채널: CARD, DELIVERY_APP, ONLINE_SHOPPING, 잘못된 레코드는 UNKNOWN), `result` | 채널·결과별 적재 레코드 수 |
-| `first_sale_notifications_printed_total` | `revenue_type` | 채널별로 콘솔에 출력한 첫 매출 알림 수 |
-| `first_sale_notification_latency_seconds` | 없음(히스토그램) | 매출 저장(`created_at`)부터 콘솔 출력까지의 지연. 요청 수신 기준은 `first_sale_notification_latency_from_received_seconds` |
-| `first_sale_notifications_enqueued_total` | | 만든 알림 대기 행 수 |
-| `revenue_ingest_retries_total` | | 잠금 충돌로 요청을 다시 처리한 횟수. 키 순서를 고정했으므로 평소에는 0이어야 합니다. |
-| `deposit_dates_calculated_total` | `table`(revenue, revenue_claim), `result`(done, waiting_calendar) | 입금예정일 보강 결과별 행 수 |
+`./gradlew bootRun`으로 띄우면 http://localhost:8080/actuator/prometheus 에서 Micrometer 지표를 Prometheus 형식으로 볼 수 있고, 함께 뜬 Prometheus(http://localhost:9090)가 이 주소를 5초마다 수집합니다. 채널별 적재 건수는 `revenue_ingest_records_total`, 알림 출력 건수는 `first_sale_notifications_printed_total`, 알림 지연은 `first_sale_notification_latency_seconds`로 봅니다. 전체 지표 목록, 지연을 재는 방법, 운영 로그는 [docs/MONITORING.md](./docs/MONITORING.md)에 있습니다.
 
 ## 테스트
 
@@ -135,7 +122,7 @@ curl -X POST http://localhost:8080/api/v1/revenues \
 - 통합 테스트는 Testcontainers로 `postgres:18.7` 컨테이너를 `timezone=Asia/Seoul`로 띄우므로 Docker가 켜져 있어야 합니다. 테스트 JVM은 `-Duser.timezone=Asia/Seoul`로 실행합니다.
 - 테스트도 `local` 프로파일로 실행되어 샘플 사업장이 들어갑니다.
 - 테스트에서는 주기 작업(알림 주기 조회, 입금예정일 보강)을 모두 끕니다(`src/test/resources/config/application.yaml`의 `scheduling.enabled: false`). 주기 작업이 테스트가 만든 행을 동시에 바꾸면 결과가 실행 순서에 따라 달라지기 때문입니다. 주기 작업의 동작은 테스트가 그 메서드를 직접 호출해 시험하고, `ApplicationSmokeTest`가 등록된 주기 작업이 없는지 확인합니다.
-- 단위 테스트: `RevenueRecordParserTest`(전략 등록 검사, 공통 필드 검증, DB 제약 사전 검사, revenue_type별 채널 상세, `card_number` 제거), 채널 전략 3종(`CardFieldsParserTest`, `DeliveryAppFieldsParserTest`, `OnlineShoppingFieldsParserTest`: 배송비 라인 판단), `RecordKeyTest`(저장 순서를 정하는 키 정렬), `RevenueRecordTest`(`revenueType` 파생, `toString`이 원문 값을 숨기는지), `ChannelDetailTest`(첫 매출 알림 대상 여부), `IngestResponseTest`(결과별 건수), `RevenueIngestExceptionHandlerTest`(400·503 응답), `FirstSaleNotificationPayloadTest`(알림 문구 재료, 두 줄 출력 문구, 채널 이름), `BusinessDayCalendarTest`(+2 영업일 계산, 12월 25일과 연말, 공휴일이 없는 연도)
+- 단위 테스트: `RevenueRecordParserTest`(전략 등록 검사, 공통 필드 검증, DB 제약 사전 검사, revenue_type별 채널 상세, `card_number` 제거), 채널 전략 3종(`CardFieldsParserTest`, `DeliveryAppFieldsParserTest`, `OnlineShoppingFieldsParserTest`: 배송비 라인 판단), `RecordKeyTest`(저장 순서를 정하는 키 정렬), `RevenueRecordTest`(`revenueType` 파생, `toString`이 원문 값을 숨기는지), `ChannelDetailTest`(첫 매출 알림 대상 여부), `IngestResponseTest`(결과별 건수), `RevenueIngestExceptionHandlerTest`(400·503 응답), `FirstSaleNotificationPayloadTest`(알림 문구 재료, 두 줄 출력 문구, 대체 상호명), `ChannelNameTest`(source별 채널 이름, 모르는 source), `BusinessDayCalendarTest`(+2 영업일 계산, 12월 25일과 연말, 공휴일이 없는 연도)
 - 통합 테스트: `ApplicationSmokeTest`(컨텍스트, 시간대, actuator), `SchemaTest`(마이그레이션, 제약, 인덱스, `db/schema.sql`과 마이그레이션 결과의 구조 비교), `RevenueIngestWriterTest`(동시 실행 제한이 트랜잭션 바깥에서 걸리는지), `DepositDateEnricherTest`(입금예정일과 차감 예정일, 달력 대기와 재계산, 여러 스레드가 행을 나눠 처리), `RevenueIngestRepositoryTest`(새로 들어간 키만 돌려주는지, jsonb 원문 비교, 취소가 있는 승인의 알림 대기 행 생략), `FirstSaleNotificationPayloadFactoryTest`(사업장 테이블의 상호명과 대체 문구), `FirstSaleNotificationDispatcherTest`(커밋 직후 출력, 리스너가 놓친 행을 주기 조회가 출력, 여러 스레드가 같은 행을 잡아도 한 번만 출력), `RevenueIngestApiTest`(샘플 14건 적재, 중복·충돌·INVALID, 같은 요청 안의 충돌, 승인과 취소가 함께 온 경우, 취소가 먼저 온 경우, 알림 대기 행, DB 제약 위반 레코드의 부분 실패, 빈 배열·JSON 문법 오류, 잠금 충돌 재시도와 503, 뒤쪽 SQL이 실패하면 앞서 넣은 행도 롤백되는지, 여러 스레드 동시 적재)
 - `RevenueIngestApiTest`는 Clock을 2026-11-27로 고정해 샘플의 영업일을 "오늘"로 만듭니다. 동시 적재 시나리오는 행마다 잠깐 쉬는 테스트 전용 트리거로 요청끼리 INSERT가 반드시 겹치게 해서, 키 순서 고정이 빠지면 데드락 재시도가 생겨 실패하게 했습니다. 잠금 충돌 시나리오는 revenue INSERT 문이 처음 몇 번만 데드락 오류(`40P01`)를 내는 테스트 전용 트리거로 재시도와 503을 확인합니다.
 - 과제 정의서 §2의 샘플 14건은 원문 JSON 그대로 테스트 픽스처로 씁니다.
@@ -169,7 +156,7 @@ k6를 설치하지 않고 Docker 이미지로 실행합니다. 스크립트는 �
 │   └── claude-review.yml      # PR 자동 리뷰(Claude)
 ├── CLAUDE.md                  # 과제 전용 AI 에이전트 지침
 ├── README.md
-├── docs/                      # 요구사항, 분석, 설계, 기술 스택, AI 활용 기록
+├── docs/                      # 주제별 위키(목록은 docs/README.md)
 ├── build.gradle.kts
 ├── settings.gradle.kts
 ├── gradlew, gradle/wrapper/   # Gradle wrapper 9.9.3
@@ -178,7 +165,13 @@ k6를 설치하지 않고 Docker 이미지로 실행합니다. 스크립트는 �
 ├── db/schema.sql              # 제출 스키마의 최종 상태(V1~V3 적용 결과를 한 파일로 모음, 실행하지 않음)
 ├── load-test/                 # k6 부하 테스트 스크립트
 └── src/
-    ├── main/kotlin/           # 애플리케이션 코드: ingest(api, application, domain, persistence), notification, deposit, business, config
+    ├── main/kotlin/com/assignment/revenue/  # RevenueApplication.kt와 기능 패키지
+    │   ├── ingest/            # 적재 API: api, application(검증, 채널별 전략, 저장과 재시도), persistence
+    │   ├── notification/      # 첫 매출 알림 출력: application, domain, persistence
+    │   ├── deposit/           # 입금예정일 보강: application, domain, persistence
+    │   ├── record/            # 여러 기능이 함께 쓰는 매출 레코드 타입과 테이블 매핑: domain, persistence
+    │   ├── business/          # 사업장(상호명) 엔티티와 리포지토리
+    │   └── config/            # 시간대, Clock, 스케줄링, 비동기 실행, 동시 실행 제한 설정
     ├── main/resources/        # application.yaml, application-local.yaml
     ├── main/resources/db/migration/  # Flyway 마이그레이션 = 스키마의 실행 원본(V1 스키마, V2 공휴일, V3 사업장 기본키 이름 변경)
     ├── main/resources/db/seed/       # 로컬·테스트 전용 샘플 사업장
@@ -188,25 +181,15 @@ k6를 설치하지 않고 Docker 이미지로 실행합니다. 스크립트는 �
 
 ## 문서
 
-주제별 설명은 `docs/` 아래 위키에 있고, 목록과 권장 읽기 순서는 [docs/README.md](./docs/README.md)에 있습니다.
+주제별 설명은 `docs/` 아래 위키에 있습니다. 각 문서의 내용과 권장 읽기 순서는 색인 [docs/README.md](./docs/README.md)에 있습니다.
 
-| 문서 | 내용 |
-|---|---|
-| [ASSIGNMENT.md](./docs/ASSIGNMENT.md) | 과제 정의서의 요구사항 정리 |
-| [SAMPLE_DATA.md](./docs/SAMPLE_DATA.md) | 샘플 데이터 14건 분석 |
-| [SPEC_DECISIONS.md](./docs/SPEC_DECISIONS.md) | 스펙의 모호한 지점과 결정 상태 |
-| [DESIGN_DECISIONS.md](./docs/DESIGN_DECISIONS.md) | 설계 쟁점과 선택지 |
-| [DOMAIN_NOTES.md](./docs/DOMAIN_NOTES.md) | 카드·배달앱·스마트스토어 도메인 메모 |
-| [TECH_STACK.md](./docs/TECH_STACK.md) | 기술 스택과 버전 결정 근거 |
-| [SUBMISSION.md](./docs/SUBMISSION.md) | 제출 요건, 커밋 방침, AI 도구 목록 |
-| [AI_REVIEW_LOG.md](./docs/AI_REVIEW_LOG.md) | AI 결과를 고치거나 버린 기록 |
-| [PRACTITIONER_QUESTIONS.md](./docs/PRACTITIONER_QUESTIONS.md) | 현업에게 확인할 질문, 답이 없을 때의 가정, 사용자가 정한 항목 |
-| [ERD.md](./docs/ERD.md) | ERD와 테이블 설계 |
-| [LOAD_TEST.md](./docs/LOAD_TEST.md) | 적재 API 부하 테스트 조건과 결과 |
+- 과제와 요구사항 해석: [ASSIGNMENT.md](./docs/ASSIGNMENT.md), [SAMPLE_DATA.md](./docs/SAMPLE_DATA.md), [SPEC_DECISIONS.md](./docs/SPEC_DECISIONS.md), [PRACTITIONER_QUESTIONS.md](./docs/PRACTITIONER_QUESTIONS.md), [DOMAIN_NOTES.md](./docs/DOMAIN_NOTES.md)
+- 설계와 구현: [TECH_STACK.md](./docs/TECH_STACK.md), [ARCHITECTURE.md](./docs/ARCHITECTURE.md), [API.md](./docs/API.md), [MONITORING.md](./docs/MONITORING.md), [DESIGN_DECISIONS.md](./docs/DESIGN_DECISIONS.md), [ERD.md](./docs/ERD.md), [LOAD_TEST.md](./docs/LOAD_TEST.md)
+- 제출과 AI 활용: [SUBMISSION.md](./docs/SUBMISSION.md), [AI_REVIEW_LOG.md](./docs/AI_REVIEW_LOG.md)
 
 ## 작업 방식
 
-- 모든 변경은 브랜치에서 원자적인 커밋으로 나누고, PR을 거쳐 `main`에 merge commit으로 반영합니다. PR은 GitHub Actions CI(`./gradlew build`)가 통과해야 머지합니다. 커밋을 하나로 합치거나(squash) 이력을 다시 쓰지 않습니다. 규칙은 [CLAUDE.md](./CLAUDE.md)의 "브랜치, 커밋, PR" 절에 있습니다.
+- 모든 변경은 브랜치에서 원자적인 커밋으로 나누고, PR을 거쳐 `main`에 merge commit으로 반영합니다. PR은 GitHub Actions CI(`./gradlew build`)가 통과해야 머지합니다. 커밋을 하나로 합치거나(squash) 이력을 다시 쓰지 않습니다. 규칙은 [CLAUDE.md](./CLAUDE.md)의 "Git 워크플로와 저장소 위생" 절에 있습니다.
 - AI 도구는 Claude Code를 사용합니다. 단계별 도구와 모델은 [docs/SUBMISSION](./docs/SUBMISSION.md) 4절에 기록합니다.
 
 ## AI 결과 검토
