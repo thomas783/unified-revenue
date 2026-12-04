@@ -133,7 +133,9 @@ API 응답과 알림 대기 행 `payload`의 JSON 키는 요청 형식(과제 �
 
 ### AI 활용 기록
 
-- 사용자가 AI 결과를 고치거나 버리면, 무엇을 왜 바꿨는지 [AI_REVIEW_LOG.md](docs/AI_REVIEW_LOG.md)에 바로 추가합니다.
+- 사용자가 AI 결과를 고치거나 버리면, 무엇을 왜 바꿨는지 [AI_REVIEW_LOG.md](docs/AI_REVIEW_LOG.md)에 바로 추가합니다. 항목을 추가하면 README "AI 활용" 절의 요약 표에도 한 줄을 더합니다.
+- 새 단계에서 AI 도구나 모델을 쓰면 README "AI 활용" 절의 도구 목록을 고칩니다.
+- 세션 기록([ai-records/](ai-records/README.md))은 원본 세션 파일을 변환해 만듭니다. 사용자 이름과 경로, 이메일, 회사·서비스 이름, 과제 원문 링크, 다른 프로젝트 이름을 지우고, 지운 범위는 `ai-records/README.md` 첫머리에 적습니다. 공개 저장소이므로 커밋하기 전에 남은 정보가 없는지 패턴으로 검사합니다.
 
 ## 8. 작업 완료 기준
 
