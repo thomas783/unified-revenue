@@ -28,22 +28,28 @@ class FirstSaleNotificationDispatcher(
 
     @Scheduled(fixedDelayString = "\${notification.dispatcher.poll-interval}")
     fun dispatchPending() {
-        repeat(MAX_POLL_ROUNDS) {
+        var printed = 0
+        for (round in 1..MAX_POLL_ROUNDS) {
             val ids = firstSaleNotificationRepository.findPendingIds(POLL_BATCH_SIZE)
-            dispatch(ids)
-            if (ids.size < POLL_BATCH_SIZE) return
+            printed += dispatch(ids)
+            if (ids.size < POLL_BATCH_SIZE) break
         }
+        // 커밋 직후 출력이 놓친 행을 주기 조회가 출력했다는 신호다. 평소에는 0건이라 남지 않는다.
+        if (printed > 0) log.info("Printed {} pending first-sale notifications by polling", printed)
     }
 
-    private fun dispatch(ids: List<Long>) {
+    /** 출력한 행 수를 돌려준다. 다른 스레드가 이미 잡았거나 출력한 행은 세지 않는다. */
+    private fun dispatch(ids: List<Long>): Int {
+        var printed = 0
         for (id in ids) {
             try {
-                firstSaleNotificationPrinter.printIfPending(id)
+                if (firstSaleNotificationPrinter.printIfPending(id)) printed++
             } catch (e: Exception) {
                 // 출력 기록이 남지 않았으므로 다음 주기 조회가 다시 시도한다.
                 log.warn("Failed to print first-sale notification id={}", id, e)
             }
         }
+        return printed
     }
 
     companion object {

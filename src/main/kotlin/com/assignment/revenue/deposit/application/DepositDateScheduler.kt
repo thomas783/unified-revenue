@@ -19,15 +19,20 @@ class DepositDateScheduler(
     fun enrichPending() {
         if (!depositEnrichmentProperties.enabled) return
         for (table in DepositTable.entries) {
+            var processed = 0
             try {
                 depositDateEnricher.requeueWaiting(table)
                 for (round in 1..MAX_ROUNDS) {
-                    if (depositDateEnricher.enrichBatch(table) < depositEnrichmentProperties.batchSize) break
+                    val count = depositDateEnricher.enrichBatch(table)
+                    processed += count
+                    if (count < depositEnrichmentProperties.batchSize) break
                 }
             } catch (e: Exception) {
                 // 처리하지 못한 행은 PENDING으로 남으므로 다음 주기에 다시 시도한다.
                 log.warn("Deposit date enrichment failed for {}", table.tableName, e)
             }
+            // 처리한 행이 있을 때만 남긴다. 공휴일을 기다리는 행도 세며, 그 연도는 DepositDateEnricher가 경고로 따로 남긴다.
+            if (processed > 0) log.info("Enriched deposit dates for {} rows in {}", processed, table.tableName)
         }
     }
 
