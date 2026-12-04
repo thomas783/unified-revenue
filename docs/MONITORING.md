@@ -51,7 +51,7 @@ Spring Boot Actuator가 기본으로 등록하는 JVM 지표 등도 같은 엔�
 
 - 공식 지표 `first.sale.notification.latency`는 `printed_at - created_at`입니다. 시작과 끝을 같은 DB 시계로 재므로 인스턴스 사이의 시계 차이가 들어가지 않습니다. `created_at`은 커밋보다 몇 ms 이르므로, 지연을 조금 길게 잡는 쪽입니다([DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) D-06).
 - 보조 지표 `first.sale.notification.latency.from.received`는 `printed_at - received_at`입니다. 시작점이 애플리케이션 시계이므로, 애플리케이션과 DB 사이의 시계 차이가 그대로 더해집니다.
-- 타이머 값은 알림을 출력한 인스턴스의 메모리에 쌓이고, 재시작하면 초기화됩니다. 부하 테스트는 DB에 남은 시각으로 `percentile_cont`를 계산했습니다. 쿼리는 [LOAD_TEST.md](LOAD_TEST.md) 10절에, 결과는 같은 문서 7절에 있습니다.
+- 타이머 값은 알림을 출력한 인스턴스의 메모리에 쌓이고, 재시작하면 초기화됩니다. 부하 테스트는 DB에 남은 시각으로 `percentile_cont`를 계산했습니다. 쿼리는 [LOAD_TEST.md](LOAD_TEST.md) 11절에, 결과는 같은 문서 7절에 있습니다.
 
 ## 로그
 
