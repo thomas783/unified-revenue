@@ -22,10 +22,10 @@ com.assignment.revenue
 ├── deposit/           입금예정일 보강
 │   ├── application/   주기 작업(DepositDateScheduler), 묶음 처리(DepositDateEnricher), 설정
 │   ├── domain/        영업일 달력(BusinessDayCalendar), 계산 결과(DepositDateResult)
-│   └── persistence/   보강 대상을 잠그는 리포지토리, 공휴일 엔티티와 리포지토리
+│   └── persistence/   보강 대상을 잠그는 리포지토리(DepositTargetRepository), 공휴일 엔티티와 리포지토리
 ├── record/            여러 기능이 함께 쓰는 매출 레코드
-│   ├── domain/        RevenueRecord, RecordKey, RecordStatus, RevenueType, ChannelDetail, DepositStatus
-│   └── persistence/   revenue·revenue_claim 매핑(RevenueBaseEntity, RevenueEntity, RevenueClaimEntity)
+│   ├── domain/        RevenueRecord, RecordKey, RevenueRowKey, RecordStatus, RevenueType, ChannelDetail, DepositStatus
+│   └── persistence/   revenue 매핑(RevenueEntity, 승인 행과 취소 행을 status로 구분)
 ├── business/          사업장 엔티티와 리포지토리(알림의 상호명)
 └── config/            시간대(KST, Clock), 비동기 실행, 주기 작업 스위치, 동시 실행 제한
 ```
@@ -49,14 +49,14 @@ ingest ──────▶ notification ──────▶ business
 1. `RevenueIngestService`가 본문이 배열인지, 1,000건 이하인지 확인합니다. 아니면 요청 전체를 400으로 거부합니다.
 2. `RevenueRecordParser`가 레코드마다 공통 필드 8개를 검증하고, `card_number`를 지우고, DB가 거부할 값(컬럼 길이, 날짜 범위, U+0000과 짝 없는 서로게이트)을 미리 거릅니다. 채널 필드는 revenue_type별 전략(`ChannelFieldsParser`)이 해석해 `ChannelDetail`을 만듭니다. 실패한 레코드만 INVALID가 됩니다.
 3. `RevenueIngestWriter.store`가 트랜잭션 하나로 씁니다. 동시 실행 상한(기본 8)이 트랜잭션 바깥에 걸려 있어, 한도를 기다리는 동안에는 DB 연결을 쥐지 않습니다.
-   1. 같은 요청 안에서 키가 겹치면 배열 순서상 첫 레코드만 남깁니다.
-   2. 승인은 `revenue`에, 취소는 `revenue_claim`에 여러 행 `INSERT … ON CONFLICT DO NOTHING RETURNING`으로 넣습니다.
-   3. 들어가지 않은 키는 저장된 원문과 jsonb로 비교해 DUPLICATE나 CONFLICT로 답합니다.
+   1. 같은 요청 안에서 행 키(source, source_txn_id, status)가 겹치면 배열 순서상 첫 레코드만 남깁니다.
+   2. 승인과 취소를 함께 `revenue`에 여러 행 `INSERT … ON CONFLICT (source, source_txn_id, status) DO NOTHING RETURNING` 한 문장으로 넣습니다.
+   3. 들어가지 않은 행은 저장된 원문과 한 번의 조회에서 jsonb로 비교해 DUPLICATE나 CONFLICT로 답합니다.
    4. 새로 들어간 승인 가운데 영업일이 오늘이고, 금액이 0보다 크고, 알림 대상 채널인 것으로 아웃박스 행을 넣습니다. 같은 키의 취소가 있는 승인을 거르고, 사업장·영업일마다 배열 순서상 첫 건만 고르며, 이미 행이 있는 사업장·영업일은 건너뜁니다(유일 제약).
    5. 새 아웃박스 행이 있으면 그 id로 이벤트를 발행합니다.
 4. 잠금 충돌(데드락, 직렬화 오류)이 나면 서비스가 트랜잭션 전체를 최대 3번 실행하고, 그래도 실패하면 503으로 답합니다.
 
-데드락을 막으려고 테이블은 `revenue` → `revenue_claim` → `first_sale_notification` 순서로 쓰고, 각 INSERT의 행은 유일 키 순서로 정렬합니다([ERD.md](ERD.md) 5절). 응답 형식은 [API.md](API.md)에 있습니다.
+데드락을 막으려고 테이블은 `revenue` → `first_sale_notification` 순서로 쓰고, 각 INSERT의 행은 유일 키 순서로 정렬합니다. `revenue`의 행은 `RevenueRowKey`(source, source_txn_id, status) 순서입니다([ERD.md](ERD.md) 5절). 응답 형식은 [API.md](API.md)에 있습니다.
 
 ### 2. 첫 매출 알림 출력
 
@@ -67,7 +67,7 @@ ingest ──────▶ notification ──────▶ business
 
 ### 3. 입금예정일 보강
 
-- `DepositDateScheduler`가 1초마다 돕니다. 테이블(`revenue`, `revenue_claim`)마다 공휴일이 새로 들어온 연도를 기다리던 행을 먼저 되돌리고, 그다음 PENDING 행을 1,000행씩 최대 100묶음 처리합니다.
+- `DepositDateScheduler`가 1초마다 돕니다. 공휴일이 새로 들어온 연도를 기다리던 행을 먼저 되돌리고, 그다음 PENDING 행을 1,000행씩 최대 100묶음 처리합니다. 승인 행과 취소 행을 가리지 않고 `revenue`에서 함께 가져옵니다.
 - `DepositDateEnricher`는 묶음 하나를 트랜잭션 하나로 처리합니다. PENDING 행을 `SKIP LOCKED`로 잠가 가져오고, 공휴일을 읽어 `business_date` 다음 날부터 주말과 공휴일을 뺀 두 번째 영업일을 계산합니다. 공휴일 데이터가 없는 연도에 닿으면 그 연도를 기다리는 상태(WAITING_CALENDAR)로 둡니다.
 - 계산 결과는 엔티티 메서드(`recordDepositDate`, `recordWaitingCalendar`)로 기록하고, 커밋할 때 보강 컬럼 다섯 개만 담은 UPDATE가 JDBC 배치로 나갑니다.
 - 알림 경로와 분리되어 있으므로 보강이 늦어도 알림은 늦어지지 않습니다. 보강을 일부러 느리게 해도 알림 p95가 그대로인 것을 측정으로 확인했습니다([LOAD_TEST.md](LOAD_TEST.md) 8절).
@@ -80,7 +80,7 @@ ingest ──────▶ notification ──────▶ business
 |---|---|---|
 | 승인과 취소 저장 | `JdbcTemplate`: 여러 행 `INSERT … ON CONFLICT DO NOTHING RETURNING` | 레코드 하나가 요청 전체를 실패시키지 않게 하고, 새로 들어간 키를 돌려받아 레코드마다 결과를 가릅니다. JPA에는 이 기능이 없습니다. |
 | 저장된 원문과 비교 | `JdbcTemplate`: jsonb 동등 비교 | PostgreSQL 전용 비교입니다. |
-| 아웃박스 행 생성 | `JdbcTemplate`: `INSERT … SELECT DISTINCT ON … ON CONFLICT DO NOTHING` | 클레임 거르기와 첫 건 고르기를 한 문장으로 원자적으로 합니다. |
+| 아웃박스 행 생성 | `JdbcTemplate`: `INSERT … SELECT DISTINCT ON … ON CONFLICT DO NOTHING` | 취소된 승인 거르기와 첫 건 고르기를 한 문장으로 원자적으로 합니다. |
 | 알림 출력 | Spring Data JPA: 잠금 조회, JPQL로 `printed_at = clock_timestamp()` | 엔티티 하나를 잠그고 바꾸는 처리입니다. |
 | 입금예정일 보강 | Spring Data JPA: `SKIP LOCKED` 묶음 조회, 배치 UPDATE | 엔티티 단위의 상태 변경입니다. |
 | 상호명, 공휴일 조회 | Spring Data JPA | 단순 조회입니다. |

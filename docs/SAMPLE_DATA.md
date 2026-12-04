@@ -228,7 +228,7 @@
 | 취소를 음수 이벤트로 차감하는 모델 | 135,400원 |
 | 취소된 주문을 집계에서 빼는 모델 | 179,900원 |
 
-- 상태: 결정. 승인은 `revenue`, 취소는 `revenue_claim`에 따로 쌓고 (source, source_txn_id)로 연결합니다. 같은 키의 취소가 있으면 취소된 거래로 봅니다([SPEC_DECISIONS](./SPEC_DECISIONS.md) S-10).
+- 상태: 결정. 승인과 취소를 `revenue`에 `status`가 다른 행으로 쌓고 (source, source_txn_id)로 연결합니다. 같은 키의 취소가 있으면 취소된 거래로 봅니다([SPEC_DECISIONS](./SPEC_DECISIONS.md) S-10, [ERD](./ERD.md) E-7).
 
 ## 6. 시각과 날짜
 

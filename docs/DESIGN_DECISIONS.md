@@ -8,7 +8,7 @@
 - 근거: §1 개요 "이 문서는 스펙만 정의하며, 아키텍처와 구현 방식은 지원자가 결정합니다." 이 문서의 항목은 리뷰어에게 묻지 않고 결정한 뒤 README에 근거를 기록하는 대상입니다(02 처리 방침).
 - 2026-12-03에 기술 스택([TECH_STACK](./TECH_STACK.md))을 정하면서 D-04의 DDL 관리, D-06의 확인 수단, D-08의 테스트 환경이 함께 정해졌습니다. 같은 날 사용자가 [PRACTITIONER_QUESTIONS](./PRACTITIONER_QUESTIONS.md#6-사용자가-정한-항목)의 질문 일부를 직접 정하면서 D-02의 보장 수준과 D-10도 정해졌습니다. 이어서 사용자가 D-01~D-07과 D-09를 정했습니다. 대부분 아래 "제안(미확정)"을 그대로 택했고, 다르게 정한 부분은 각 항목의 "결정" 문단에 적었습니다. 아직 테스트 환경만 정한 D-08의 나머지는 구현하면서 정합니다.
 - 라이브러리 동작 가운데 공식 문서로 확인하지 못한 것은 "확인 필요"로 표시했습니다. 프레임워크와 라이브러리 버전은 [TECH_STACK](./TECH_STACK.md)를 따릅니다.
-- 용어: "클레임"은 사업장·영업일마다 알림을 출력할 권리를 요청 하나만 얻도록, DB 유일 제약으로 확보하는 행을 뜻합니다. 이 행은 [ERD](./ERD.md)의 `first_sale_notification`(알림 대기 행)입니다. 취소를 담는 `revenue_claim`의 "클레임"과는 다른 뜻입니다.
+- 용어: "클레임"은 사업장·영업일마다 알림을 출력할 권리를 요청 하나만 얻도록, DB 유일 제약으로 확보하는 행을 뜻합니다. 이 행은 [ERD](./ERD.md)의 `first_sale_notification`(알림 대기 행)입니다. 취소를 담던 `revenue_claim`(2026-12-04에 `revenue`로 합침)의 "클레임"과는 다른 뜻입니다.
 
 ## 항목 요약
 
@@ -146,7 +146,7 @@ A를 택할 때 트랜잭션에서 주의할 점:
 
 1. 요청 안 중복: 저장 전에 메모리에서 키로 묶어, 배열 순서상 첫 건만 남기고 나머지는 DUPLICATE로 셉니다.
 2. 요청 사이 중복과 동시 요청: DB 유일 제약과 충돌 처리 INSERT로 처리합니다.
-3. 같은 키의 상태 전이([S-10](./SPEC_DECISIONS.md#s-10-같은-키로-다른-내용이-올-때)): 기존 행을 갱신하지 않습니다. 취소는 `revenue_claim`에 따로 쌓고, 같은 키·같은 종류인데 내용이 다른 재전송은 충돌로 응답합니다([ERD](./ERD.md) E-7, E-8).
+3. 같은 키의 상태 전이([S-10](./SPEC_DECISIONS.md#s-10-같은-키로-다른-내용이-올-때)): 기존 행을 갱신하지 않습니다. 취소는 `revenue`에 승인과 `status`가 다른 행으로 따로 쌓고, 같은 키·같은 종류인데 내용이 다른 재전송은 충돌로 응답합니다([ERD](./ERD.md) E-7, E-8).
 
 INSERT 방식:
 
@@ -178,6 +178,8 @@ DB 방언: DB 제품을 정하면 A와 B의 실제 문법도 정해집니다. H2
 - 배치 UPDATE: 적재 뒤 바뀌지 않는 컬럼은 `updatable = false`로 둡니다. 그래서 UPDATE가 보강 컬럼만 담은 같은 문장이 되어 JDBC 배치로 묶이고, jsonb 원문을 다시 보내지 않습니다.
 - 출력 시각: `printed_at`은 지금처럼 DB 시계(`clock_timestamp()`)로 기록합니다(D-06). `deposit_calculated_at`은 측정에 쓰지 않으므로 주입한 `Clock`으로 기록합니다(D-09).
 - SQL로 남긴 것: 적재의 여러 행 `INSERT … ON CONFLICT DO NOTHING RETURNING`, 원문 jsonb 비교, 알림 후보 선택(`INSERT … SELECT DISTINCT ON`)은 JPA로 표현할 수 없어 `JdbcTemplate` SQL로 둡니다.
+
+변경(2026-12-04, 사용자): 승인과 취소를 `revenue` 한 테이블로 합치면서([ERD](./ERD.md) E-7) `revenue_claim`과 그 엔티티가 없어졌습니다. 승인 행과 취소 행은 `status`를 가진 엔티티 `RevenueEntity` 하나로 매핑하고, 입금예정일 보강은 리포지토리 `DepositTargetRepository` 하나로 두 종류의 행을 함께 처리합니다. 유일 키는 (source, source_txn_id, status)이고, 적재는 승인과 취소를 `INSERT … ON CONFLICT DO NOTHING RETURNING` 한 문장으로 넣습니다.
 
 전환 전후의 성능 비교는 [LOAD_TEST](./LOAD_TEST.md) 9절에 있습니다.
 
@@ -249,6 +251,8 @@ DDL 관리:
 결정(2026-12-03, 사용자, 테이블 구성): 위 제안대로 합니다. 보조 테이블 가운데 notification_claim은 [D-02](#d-02-콘솔-출력-정확히-1회)의 알림 대기 행(아웃박스)을 겸합니다. 원문 컬럼에는 card_number를 넣지 않고([D-10](#d-10-민감-필드)), 시각 컬럼은 [D-09](#d-09-시간대와-clock)에 따라 timestamptz로 둡니다.
 
 결정 변경(2026-12-03, 사용자): ERD를 설계하면서 테이블 구성을 바꿨습니다. 승인은 `revenue`, 취소는 `revenue_claim`에 담고, sales_status_history는 두지 않습니다. 알림 대기 행은 `first_sale_notification`, 사업장과 공휴일은 `business`, `holiday`입니다. `revenue`에는 status 컬럼을 두지 않습니다. 컬럼, 제약, 인덱스와 선택 근거(E-1~E-10)는 [ERD](./ERD.md)에 있습니다.
+
+결정 변경(2026-12-04, 사용자): 승인과 취소를 `revenue` 한 테이블에 담고, `revenue`에 `status` 컬럼(APPROVED, CANCELED)을 다시 둡니다. `revenue`와 `revenue_claim`은 컬럼이 거의 같았고, 취소에만 있는 속성이나 생애 주기가 없었기 때문입니다. V4 마이그레이션이 기존 취소 행을 옮기고 `revenue_claim`을 지웠습니다([ERD](./ERD.md) E-7, E-9).
 
 상태: 결정
 
@@ -356,6 +360,8 @@ DB 제약 사전 검사(2026-12-03, 사용자): 저장은 요청 하나에 트�
 
 결정(2026-12-03, 사용자, 지표 정의): 위 제안대로 합니다. "채널별" 건수의 단위는 [S-16](./SPEC_DECISIONS.md#s-16-채널의-단위)에 따라 revenue_type 3개입니다. 그래서 제안에 있던 `source` 태그는 두지 않았습니다. 적재 API에서 구현한 지표는 `revenue.ingest.records`(태그 revenue_type, result), `first.sale.notifications.enqueued`, `revenue.ingest.retries`입니다. 디스패처를 만든 뒤(2026-12-04) 알림 출력 건수 `first.sale.notifications.printed`(태그 revenue_type)와 지연 타이머 `first.sale.notification.latency`(저장 기준), `first.sale.notification.latency.from.received`(요청 수신 기준), 입금예정일 보강 건수 `deposit.dates.calculated`(태그 table, result)를 더했습니다. 알림 대기 행 카운터는 처음에 `first.sale.notifications.created`로 지었습니다. 그런데 OpenMetrics가 카운터의 `_created` 접미사를 생성 시각 용도로 예약해 두어서, Prometheus에서 `first_sale_notifications_total`로 바뀌어 나왔습니다. 그래서 이름을 `enqueued`로 바꿨습니다. 지연의 시작점은 제안의 `committed_at` 대신 `revenue.created_at`(INSERT 때의 `clock_timestamp()`)으로 정했고, 이 컬럼은 스키마에 두지 않았습니다(2026-12-04, 사용자, [S-01](./SPEC_DECISIONS.md#s-01-알림-지연-목표-60초와-10초)).
 
+변경(2026-12-04, 사용자): 승인과 취소를 `revenue` 한 테이블로 합치면서([ERD](./ERD.md) E-7), `deposit.dates.calculated`의 `table` 태그를 `status` 태그(APPROVED, CANCELED)로 바꿨습니다. `result` 태그(`done`, `waiting_calendar`)는 그대로입니다. 지표 목록은 [MONITORING](./MONITORING.md)에 있습니다.
+
 상태: 결정
 
 ### D-07 규모
@@ -406,7 +412,7 @@ DB 제약 사전 검사(2026-12-03, 사용자): 저장은 요청 하나에 트�
 
 | 시나리오 | 기대 결과 |
 |---|---|
-| §2 배열 5개를 문서 순서대로 전송 | 승인 10행(`revenue`)과 취소 3행(`revenue_claim`). Clock을 2026-11-27로 고정하면 알림 3건(1001, 1002, 1003의 11-27). 1002의 11-26(50003)은 S-02에 따라 알리지 않음 |
+| §2 배열 5개를 문서 순서대로 전송 | `revenue`에 승인 10행과 취소 3행. Clock을 2026-11-27로 고정하면 알림 3건(1001, 1002, 1003의 11-27). 1002의 11-26(50003)은 S-02에 따라 알리지 않음 |
 | 같은 배열 5개를 다시 전송 | 새 행 0건, 새 알림 0건, 응답은 모두 DUPLICATE |
 | 배열 5개의 도착 순서를 모두 바꿔 전송(5! = 120가지) | 모든 순서에서 사업장·영업일마다 1건(Clock을 2026-11-27로 고정하면 3건) |
 | 같은 레코드를 여러 스레드가 동시에 전송 | 1행 |

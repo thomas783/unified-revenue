@@ -38,7 +38,7 @@ curl -X POST http://localhost:8080/api/v1/revenues \
 | `transacted_at` | 오프셋이 있는 ISO-8601 시각(예: `2026-11-27T09:14:05+09:00`) |
 | `business_date` | `yyyy-MM-dd` 형식의 날짜 |
 
-- 길이는 PostgreSQL처럼 코드 포인트로 셉니다. 30자와 100자는 `revenue`, `revenue_claim` 테이블의 `source varchar(30)`, `source_txn_id varchar(100)`과 같습니다.
+- 길이는 PostgreSQL처럼 코드 포인트로 셉니다. 30자와 100자는 `revenue` 테이블의 `source varchar(30)`, `source_txn_id varchar(100)`과 같습니다.
 - 날짜와 시각은 연도가 0001~9999인 값만 받습니다. ISO-8601의 확장 연도(`+10000` 같은 값)가 PostgreSQL 범위를 넘으면 요청 전체가 실패하므로, 파서가 미리 거릅니다.
 - `revenue_type`과 `source`의 조합(예: `CARD`에 `BAEMIN`)은 검사하지 않습니다.
 
@@ -86,7 +86,7 @@ curl -X POST http://localhost:8080/api/v1/revenues \
 
 ### 레코드별 결과
 
-중복을 판단하는 키는 (`source`, `source_txn_id`)입니다([SPEC_DECISIONS.md](SPEC_DECISIONS.md) S-09). 승인은 `revenue`, 취소는 `revenue_claim`에 따로 저장하므로, 키는 종류(승인, 취소)마다 따로 봅니다. 같은 키의 승인과 취소는 서로 중복이 아니어서 둘 다 CREATED입니다([ERD.md](ERD.md) E-7).
+중복을 판단하는 키는 (`source`, `source_txn_id`)입니다([SPEC_DECISIONS.md](SPEC_DECISIONS.md) S-09). 승인과 취소는 `revenue`에 `status`가 다른 행으로 저장합니다. 유일 키가 (`source`, `source_txn_id`, `status`)이므로 키는 종류(승인, 취소)마다 따로 봅니다. 같은 키의 승인과 취소는 서로 중복이 아니어서 둘 다 CREATED입니다([ERD.md](ERD.md) E-7).
 
 | 결과 | 조건 | `reason` |
 |---|---|---|

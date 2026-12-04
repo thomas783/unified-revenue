@@ -143,7 +143,7 @@ Spring Boot BOM이 관리하는 의존성(Kotlin, Hibernate, Flyway, Testcontain
 
 ## 8. 스키마 관리: Flyway와 `ddl-auto=validate` (TS-6)
 
-- 마이그레이션 파일은 `src/main/resources/db/migration`에 `V1__create_schema.sql`(스키마), `V2__insert_holidays_2026_2027.sql`(공휴일), `V3__rename_business_id_to_id.sql`(사업장 기본키 이름 변경)을 둡니다. 이 파일들이 §5가 요구하는 "테이블 스키마"이며, README에서 경로와 테이블별 역할을 안내합니다.
+- 마이그레이션 파일은 `src/main/resources/db/migration`에 `V1__create_schema.sql`(스키마), `V2__insert_holidays_2026_2027.sql`(공휴일), `V3__rename_business_id_to_id.sql`(사업장 기본키 이름 변경), `V4__merge_claims_into_revenue.sql`(승인과 취소를 `revenue` 한 테이블로 합침)을 둡니다. 이 파일들이 §5가 요구하는 "테이블 스키마"이며, README에서 경로와 테이블별 역할을 안내합니다.
 - 의존성은 `spring-boot-starter-flyway`와 `org.flywaydb:flyway-database-postgresql`입니다. Flyway 10부터 DB 지원이 별도 모듈로 나뉘었으므로 DB 모듈이 빠지면 안 됩니다.
 - `spring.jpa.hibernate.ddl-auto=validate`로 두어, 엔티티와 마이그레이션이 어긋나면 애플리케이션 시작 단계에서 드러나게 합니다. Spring Boot how-to 문서는 스키마 생성 수단을 하나만 쓰라고 권하므로 `schema.sql`은 쓰지 않습니다.
 - Flyway 12.11.0은 12.x의 마지막 릴리스이고 13.x가 따로 나와 있지만, Boot BOM이 관리하는 버전을 그대로 씁니다. 13.13.0도 PostgreSQL 18까지만 검증하므로 올릴 이유가 없습니다.

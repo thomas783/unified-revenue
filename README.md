@@ -4,7 +4,7 @@
 
 ## 현재 상태 (2026-12-04)
 
-- 프로젝트 골격(Gradle 프로젝트, `compose.yaml`, 스모크 테스트, GitHub Actions CI)을 추가했습니다. 첫 Flyway 마이그레이션(스키마, 2026·2027년 공휴일)도 추가했습니다. 적재 API(`POST /api/v1/revenues`)를 추가했습니다. 알림 대기 행을 콘솔에 출력하는 디스패처도 추가했습니다. 입금예정일(+2 영업일)을 채우는 보강 스케줄러도 추가했습니다.
+- 프로젝트 골격(Gradle 프로젝트, `compose.yaml`, 스모크 테스트, GitHub Actions CI)을 추가했습니다. 첫 Flyway 마이그레이션(스키마, 2026·2027년 공휴일)도 추가했습니다. 적재 API(`POST /api/v1/revenues`)를 추가했습니다. 알림 대기 행을 콘솔에 출력하는 디스패처도 추가했습니다. 입금예정일(+2 영업일)을 채우는 보강 스케줄러도 추가했습니다. 승인과 취소를 나눠 담던 두 테이블은 `revenue` 한 테이블로 합쳤습니다(V4 마이그레이션, [docs/ERD](./docs/ERD.md) E-7).
 - 기술 스택([docs/TECH_STACK.md](./docs/TECH_STACK.md))과 설계 쟁점([docs/DESIGN_DECISIONS](./docs/DESIGN_DECISIONS.md))은 대부분 정했습니다. 스펙 해석([docs/SPEC_DECISIONS](./docs/SPEC_DECISIONS.md))은 현업 답변을 받은 뒤 남은 항목까지 결정했고, 주요 선택과 이유는 아래 "핵심 설계 요약" 절에 있습니다.
 
 ## 기술 스택
@@ -50,7 +50,7 @@ Gradle, PostgreSQL, Prometheus, k6는 따로 설치하지 않아도 됩니다.
 - Spring Boot의 Docker Compose 지원이 `compose.yaml`의 PostgreSQL과 Prometheus 컨테이너를 띄우고, DB 접속 정보를 애플리케이션에 자동으로 연결합니다.
 - 애플리케이션이 시작할 때 Flyway가 `src/main/resources/db/migration`의 마이그레이션(스키마와 공휴일)을 적용하고, Hibernate가 엔티티와 스키마가 맞는지 검증합니다(`ddl-auto=validate`).
 - `bootRun`은 `local` 프로파일로 실행됩니다. 이 프로파일에서는 `src/main/resources/db/seed`의 과제 샘플 사업장(상호명 세 건)도 함께 넣습니다. 운영에는 사업장 테이블이 이미 채워져 있다고 가정하므로, 샘플 데이터는 운영 마이그레이션 위치에 두지 않았습니다([docs/ERD](./docs/ERD.md) E-6).
-- 주기 작업은 로그로 확인합니다. 입금예정일 보강 스케줄러는 행을 처리한 주기마다 `Enriched deposit dates: table=revenue, rows=N` 로그를 남깁니다. 알림 디스패처의 주기 조회는 커밋 직후 출력이 놓친 행을 출력했을 때만 로그를 남기고, 평소에는 커밋 직후 출력이 바로 콘솔에 알림을 씁니다.
+- 주기 작업은 로그로 확인합니다. 입금예정일 보강 스케줄러는 행을 처리한 주기마다 `Enriched deposit dates: rows=N` 로그를 남깁니다. 알림 디스패처의 주기 조회는 커밋 직후 출력이 놓친 행을 출력했을 때만 로그를 남기고, 평소에는 커밋 직후 출력이 바로 콘솔에 알림을 씁니다.
 - 과제 샘플은 영업일이 2026-11-26과 11-27이라, 그대로 보내면 매출만 저장되고 첫 매출 알림은 나오지 않습니다([docs/PRACTITIONER_QUESTIONS](./docs/PRACTITIONER_QUESTIONS.md) H-14). 알림을 보려면 `business_date`와 `transacted_at`을 오늘 날짜로 바꿔 보냅니다.
 - 시간대는 모두 KST입니다. 애플리케이션은 시작할 때 JVM 기본 시간대를 `Asia/Seoul`로 바꾸고, PostgreSQL 컨테이너도 `timezone=Asia/Seoul`로 뜹니다([docs/DESIGN_DECISIONS](./docs/DESIGN_DECISIONS.md) D-09).
 - DB에 직접 접속하려면 `docker compose exec postgres psql -U revenue -d revenue`를 실행합니다. PostgreSQL의 호스트 포트는 실행할 때마다 임의로 정해집니다.
@@ -71,9 +71,9 @@ Gradle, PostgreSQL, Prometheus, k6는 따로 설치하지 않아도 됩니다.
 |---|---|---|---|
 | 알림 지연 기준 | §4의 "적재 완료 → 콘솔 출력 p95 10초". 적재 완료는 원본 행을 커밋한 시점 | 현업 답변이 §4를 기준으로 삼았고, 느린 입금예정일 계산을 이 구간 밖에 둘 수 있습니다. | S-01 |
 | 쓰기 경로 | 원본 행을 입금예정일 없이 먼저 커밋하고, 입금예정일은 별도 스케줄러가 채움 | 느린 저장 작업이 알림 지연에 더해지지 않습니다. | D-01 |
-| 중복 판단 | 승인과 취소 테이블마다 (source, source_txn_id) 유일 제약 | 출처 안의 고유성만 가정하는 가장 단순한 키이고, 인스턴스가 여러 개여도 DB가 중복을 막습니다. | S-09, D-03 |
+| 중복 판단 | `revenue`의 (source, source_txn_id, status) 유일 제약. 같은 키를 승인과 취소마다 따로 봄 | 출처 안의 고유성만 가정하는 가장 단순한 키이고, 인스턴스가 여러 개여도 DB가 중복을 막습니다. | S-09, D-03, E-9 |
 | 영속성 | 모든 테이블을 JPA 엔티티로 매핑하고(앱이 뜰 때 `ddl-auto=validate`로 검증), 알림 출력과 입금예정일 보강은 Spring Data JPA(`SKIP LOCKED` 잠금, 배치 UPDATE)로 처리. 적재의 여러 행 `INSERT … ON CONFLICT DO NOTHING RETURNING`, 원문 jsonb 비교, 알림 후보 선택(`DISTINCT ON`)만 `JdbcTemplate` SQL | 레코드 하나가 요청 전체를 실패시키지 않게 하고 레코드마다 CREATED와 DUPLICATE를 가르려면 충돌 처리 INSERT가 돌려주는 행이 필요한데, JPA에는 이 기능이 없습니다. | D-03 |
-| 취소 | 승인은 `revenue`, 취소는 `revenue_claim`에 따로 쌓고 (source, source_txn_id)로 연결. 같은 키의 취소가 있으면 취소된 거래이고, 취소가 먼저 온 거래는 승인이 늦게 와도 알리지 않음 | 적재가 INSERT만으로 끝나 여러 인스턴스에서도 행 잠금 경합이 없고, 도착 순서와 상관없이 두 레코드의 원문이 남습니다. | S-10, S-12, E-7 |
+| 취소 | 승인과 취소를 `revenue` 한 테이블에 `status`가 다른 행으로 쌓고 (source, source_txn_id)로 연결. 같은 키의 취소가 있으면 취소된 거래이고, 취소가 먼저 온 거래는 승인이 늦게 와도 알리지 않음 | 적재가 INSERT만으로 끝나 여러 인스턴스에서도 행 잠금 경합이 없고, 도착 순서와 상관없이 두 레코드의 원문이 남습니다. 처음에는 취소 테이블을 따로 두었으나, 컬럼이 거의 같고 취소에만 있는 속성이 없어 합쳤습니다. | S-10, S-12, E-7 |
 | 같은 키의 다른 내용 | 같은 키, 같은 종류인데 내용이 다른 재전송은 저장하지 않고 응답, 로그, 지표로 드러냄 | 드물게 일어나는 이상이라 단순하게 처리합니다. 이 경우의 원문은 남지 않습니다. | E-8 |
 | 지원하는 상태 | 표준 `status`는 APPROVED와 CANCELED만 받음. 그 밖의 값은 그 레코드만 INVALID | 의미를 모르는 상태를 추측해 저장하지 않습니다. 원천의 세부 상태는 원문에 남습니다. | E-10 |
 | 첫 매출 판정 | 시스템에 먼저 저장된 승인 건. 영업일이 오늘(KST)이고 금액이 0보다 큰 건만 대상, 네이버 배송비 라인은 제외. 이미 알린 거래가 취소돼도 다시 알리지 않음 | 출력한 알림은 고칠 수 없으므로 더 이른 거래를 기다리지 않고, "오늘 첫 매출"이라는 문구와 동작을 맞춥니다. | S-02, S-03, S-11, S-12 |
@@ -162,7 +162,7 @@ k6를 설치하지 않고 Docker 이미지로 실행합니다. 스크립트는 �
 ├── gradlew, gradle/wrapper/   # Gradle wrapper 9.9.3
 ├── compose.yaml               # postgres:18.7, prom/prometheus:v3.13.5
 ├── prometheus/prometheus.yml  # Prometheus 수집 설정
-├── db/schema.sql              # 제출 스키마의 최종 상태(V1~V3 적용 결과를 한 파일로 모음, 실행하지 않음)
+├── db/schema.sql              # 제출 스키마의 최종 상태(V1~V4 적용 결과를 한 파일로 모음, 실행하지 않음)
 ├── load-test/                 # k6 부하 테스트 스크립트
 └── src/
     ├── main/kotlin/com/assignment/revenue/  # RevenueApplication.kt와 기능 패키지
@@ -173,7 +173,7 @@ k6를 설치하지 않고 Docker 이미지로 실행합니다. 스크립트는 �
     │   ├── business/          # 사업장(상호명) 엔티티와 리포지토리
     │   └── config/            # 시간대, Clock, 스케줄링, 비동기 실행, 동시 실행 제한 설정
     ├── main/resources/        # application.yaml, application-local.yaml
-    ├── main/resources/db/migration/  # Flyway 마이그레이션 = 스키마의 실행 원본(V1 스키마, V2 공휴일, V3 사업장 기본키 이름 변경)
+    ├── main/resources/db/migration/  # Flyway 마이그레이션 = 스키마의 실행 원본(V1 스키마, V2 공휴일, V3 사업장 기본키 이름 변경, V4 승인과 취소를 한 테이블로 합침)
     ├── main/resources/db/seed/       # 로컬·테스트 전용 샘플 사업장
     ├── test/kotlin/           # Kotest 스펙
     └── test/resources/fixtures/sample/  # §2 샘플 JSON 픽스처(소절별 원문)

@@ -40,7 +40,7 @@ JDK 21을 씁니다. Gradle 툴체인이 21로 고정되어 있고, Docker가 �
 
 엔티티 규칙은 다음과 같습니다.
 
-- 매출과 취소 행은 적재 SQL이 넣으므로 애플리케이션은 이 엔티티를 만들지 않습니다. 적재 뒤 바뀌지 않는 컬럼은 `updatable = false`로 둡니다. 그래야 UPDATE가 바뀌는 컬럼만 담은 같은 문장이 되어 JDBC 배치로 묶이고, jsonb 원문을 다시 보내지 않습니다.
+- 승인 행과 취소 행은 모두 `revenue`에 있고 엔티티 `RevenueEntity` 하나로 매핑합니다. 이 행은 적재 SQL이 넣으므로 애플리케이션은 이 엔티티를 만들지 않습니다. 적재 뒤 바뀌지 않는 컬럼은 `updatable = false`로 둡니다. 그래야 UPDATE가 바뀌는 컬럼만 담은 같은 문장이 되어 JDBC 배치로 묶이고, jsonb 원문을 다시 보내지 않습니다.
 - 상태 변경은 엔티티 메서드로 하고, 메서드는 평범한 값(날짜, 연도)을 받습니다. 다른 기능의 계산 결과 타입을 엔티티가 알면 의존 방향이 거꾸로 됩니다.
 - 잠금 쿼리는 `PESSIMISTIC_WRITE`와 잠금 대기시간 `-2`(PostgreSQL에서 `FOR NO KEY UPDATE … SKIP LOCKED`)로 씁니다. 상태 조건은 바인드 파라미터가 아니라 JPQL 리터럴로 씁니다. 파라미터로 넘기면 일반 계획이 부분 인덱스(`WHERE deposit_status = 'PENDING'`)를 쓰지 못하기 때문입니다.
 - 테이블의 기본키 컬럼 이름은 `id`, 다른 테이블을 가리키는 컬럼은 `<테이블>_id`로 씁니다.
@@ -97,7 +97,7 @@ API 응답과 알림 대기 행 `payload`의 JSON 키는 요청 형식(과제 �
 
 잠금 충돌 때 다시 실행하는 쓰기는 별도 빈의 `@Transactional` 메서드로 두고(예: `RevenueIngestWriter.store`), 재시도 루프는 트랜잭션이 없는 호출 쪽(예: `RevenueIngestService`)에 둡니다. 같은 클래스 안의 호출은 프록시를 거치지 않아 트랜잭션이 열리지 않고, 바깥에 트랜잭션이 있으면 PostgreSQL이 중단시킨 트랜잭션 안에서 다시 시도하게 되기 때문입니다. `TransactionTemplate`은 쓰지 않습니다.
 
-적재는 데드락을 막으려고 쓰는 순서를 고정합니다. 테이블은 `revenue` → `revenue_claim` → `first_sale_notification` 순서로 쓰고, 각 INSERT의 행은 유일 키 순서로 정렬합니다([ERD.md](docs/ERD.md) 5절).
+적재는 데드락을 막으려고 쓰는 순서를 고정합니다. 테이블은 `revenue` → `first_sale_notification` 순서로 쓰고, 각 INSERT의 행은 유일 키 순서로 정렬합니다. `revenue`는 (source, source_txn_id, status) 순서(`RevenueRowKey`), `first_sale_notification`은 (business_id, business_date) 순서입니다([ERD.md](docs/ERD.md) 5절).
 
 적재 트랜잭션의 동시 실행 상한(`revenue.ingest.max-concurrent-writes`)은 DB 연결 풀(`spring.datasource.hikari.maximum-pool-size`)보다 작게 둡니다. 남은 연결은 배경 작업(알림 출력, 입금예정일 보강)이 함께 씁니다. 배경 작업을 추가해도 전용 연결 풀을 만들지 않고, 연결을 오래 쥐지 않도록 한 번에 처리하는 양을 제한합니다([D-02](docs/DESIGN_DECISIONS.md)).
 
@@ -105,7 +105,7 @@ API 응답과 알림 대기 행 `payload`의 JSON 키는 요청 형식(과제 �
 
 ## 5. 로깅
 
-로그는 SLF4J로 남기고, 문자열 연결 대신 `{}` 자리표시자를 씁니다. 값은 `key=value` 형태로 이어 붙여 나중에 검색하고 집계할 수 있게 합니다(예: `Enriched deposit dates: table={}, rows={}`). `warn`은 흡수할 수 있는 실패(잠금 충돌 재시도, 내용이 다른 재전송, 출력 실패)에, `info`는 주기 작업이 실제로 일을 했을 때 쓰고, 일이 없는 주기에는 남기지 않습니다. 민감 필드(3절)는 로그에 넣지 않습니다. 지표와 로그 목록은 [docs/MONITORING.md](docs/MONITORING.md)에 있습니다.
+로그는 SLF4J로 남기고, 문자열 연결 대신 `{}` 자리표시자를 씁니다. 값은 `key=value` 형태로 이어 붙여 나중에 검색하고 집계할 수 있게 합니다(예: `Holiday calendar not loaded: year={}, waitingRows={}`). `warn`은 흡수할 수 있는 실패(잠금 충돌 재시도, 내용이 다른 재전송, 출력 실패)에, `info`는 주기 작업이 실제로 일을 했을 때 쓰고, 일이 없는 주기에는 남기지 않습니다. 민감 필드(3절)는 로그에 넣지 않습니다. 지표와 로그 목록은 [docs/MONITORING.md](docs/MONITORING.md)에 있습니다.
 
 ## 6. 테스트 전략
 
