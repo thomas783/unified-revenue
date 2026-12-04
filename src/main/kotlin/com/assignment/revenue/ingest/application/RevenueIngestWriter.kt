@@ -10,6 +10,7 @@ import com.assignment.revenue.notification.application.FirstSaleNotificationPayl
 import com.assignment.revenue.notification.application.FirstSaleNotificationsEnqueuedEvent
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
+import org.springframework.resilience.annotation.ConcurrencyLimit
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.json.JsonMapper
@@ -34,6 +35,11 @@ class RevenueIngestWriter(
     private val applicationEventPublisher: ApplicationEventPublisher,
 ) {
 
+    /**
+     * 동시에 실행하는 적재 트랜잭션 수를 DB 연결 풀보다 작게 제한해, 알림 출력 같은 배경 작업이 쓸 연결을 남긴다.
+     * 한도를 넘으면 기다린다. 제한은 트랜잭션 바깥에서 걸리므로 기다리는 동안 DB 연결을 쥐지 않는다(RevenueIngestWriterTest).
+     */
+    @ConcurrencyLimit(limitString = "\${revenue.ingest.max-concurrent-writes}")
     @Transactional
     fun store(records: List<RevenueRecord>, receivedAt: OffsetDateTime): StoreResult {
         val outcomes = mutableListOf<RecordOutcome>()

@@ -19,3 +19,8 @@ notification:
   dispatcher:
     # 커밋 직후 출력이 놓친 행(프로세스 중단 등)을 찾아 출력하는 주기 조회 간격
     poll-interval: PT5S
+
+revenue:
+  ingest:
+    # 적재 트랜잭션의 동시 실행 상한. DB 연결 풀(기본 10)보다 작게 두어 알림 출력 같은 배경 작업이 쓸 연결을 남긴다.
+    max-concurrent-writes: 8
