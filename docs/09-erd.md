@@ -110,7 +110,7 @@ erDiagram
 | `deposit_date` | `date` | Y | 입금예정일. 보강 전에는 NULL입니다. |
 | `deposit_attempts` | `int` | N | 보강 시도 횟수(기본값 0). 계산할 때마다 1씩 늘어납니다. 지금은 계산에 실패 경로가 없어 FAILED로 바꾸는 상한을 두지 않았습니다(D-01). |
 | `deposit_waiting_year` | `int` | Y | WAITING_CALENDAR일 때, 공휴일 데이터가 없어 계산하지 못한 연도. 다른 상태에서는 NULL입니다(E-11). |
-| `deposit_calculated_at` | `timestamptz` | Y | 입금예정일을 채운 시각(D-06) |
+| `deposit_calculated_at` | `timestamptz` | Y | 입금예정일을 채운 시각. 주입한 `Clock`으로 기록합니다(D-09). |
 
 `status` 컬럼은 두지 않습니다. 이 테이블의 행은 모두 승인이기 때문입니다(E-9). 행은 저장한 뒤 입금예정일 보강 컬럼만 바뀝니다.
 
@@ -205,11 +205,11 @@ erDiagram
    - 승인과 같은 키의 취소가 다른 인스턴스에서 동시에 커밋되면, 승인 쪽에서 클레임이 보이지 않아 알림이 나갈 수 있습니다. 이 경우는 "알린 뒤 취소된 경우"와 같게 다루고 다시 알리지 않습니다(S-12).
 2. 알림 디스패처(D-02)
    - 적재 트랜잭션이 커밋되면 커밋 리스너가 그 트랜잭션이 만든 행의 id로 출력을 시도합니다. 리스너가 놓친 행은 5초 주기 조회(`WHERE printed_at IS NULL ORDER BY id LIMIT :n`)가 찾습니다.
-   - 행마다 `SELECT … WHERE id = :id AND printed_at IS NULL FOR UPDATE SKIP LOCKED`로 잠그고, 출력한 뒤 같은 트랜잭션에서 `printed_at = clock_timestamp()`를 채우고 커밋합니다. 리스너, 주기 조회, 다른 인스턴스가 같은 행을 잡아도 하나만 출력합니다.
+   - 행마다 `SELECT … WHERE id = :id AND printed_at IS NULL FOR UPDATE SKIP LOCKED`로 잠그고(JPA `PESSIMISTIC_WRITE`와 잠금 대기시간 -2. PostgreSQL에서는 `FOR NO KEY UPDATE … SKIP LOCKED`), 출력한 뒤 같은 트랜잭션에서 `printed_at = clock_timestamp()`를 채우고 커밋합니다. 리스너, 주기 조회, 다른 인스턴스가 같은 행을 잡아도 하나만 출력합니다.
    - 출력하고 커밋하기 전에 프로세스가 멈추면 행 잠금이 풀리고 `printed_at`은 NULL로 남아, 다른 인스턴스가 다시 출력합니다. 이 구간에서만 중복 출력이 생길 수 있습니다(D-02).
 3. 입금예정일 보강 스케줄러(D-01)
-   - 1초마다 돌고, 묶음(기본 1,000행) 하나가 트랜잭션 하나입니다. 계산 결과는 행마다 기본키로 갱신합니다. 스케줄러 스레드는 둘이라 알림 출력의 주기 조회와 서로 기다리지 않습니다.
-   - 두 테이블 각각에서 `SELECT id, business_date … WHERE deposit_status = 'PENDING' ORDER BY id LIMIT :n FOR UPDATE SKIP LOCKED`로 가져와 `holiday`를 참고해 계산한 뒤 `deposit_date`, `deposit_status`, `deposit_calculated_at`을 채웁니다.
+   - 1초마다 돌고, 묶음(기본 1,000행) 하나가 트랜잭션 하나입니다. 계산 결과는 엔티티에 기록하고, 커밋할 때 행마다 기본키로 갱신하는 UPDATE를 JDBC 배치로 보냅니다. 스케줄러 스레드는 둘이라 알림 출력의 주기 조회와 서로 기다리지 않습니다.
+   - 두 테이블 각각에서 `… WHERE deposit_status = 'PENDING' ORDER BY id LIMIT :n FOR UPDATE SKIP LOCKED`로 가져와(JPA 엔티티, 상태는 부분 인덱스를 쓰도록 리터럴) `holiday`를 참고해 계산한 뒤 `deposit_date`, `deposit_status`, `deposit_calculated_at`을 채웁니다.
    - 계산은 기준일 다음 날부터 입금예정일이 정해질 때까지 날짜를 하루씩 넘깁니다. 이 구간이 공휴일 데이터가 없는 연도에 닿으면 `deposit_date`를 채우지 않고 `deposit_status`를 WAITING_CALENDAR로 바꾸며, 로그와 지표로 드러냅니다(E-11). 이때 데이터가 없던 연도를 `deposit_waiting_year`에 적습니다. 이 행들은 PENDING 부분 인덱스에서 빠지므로, 다음 조회에서 대기열 맨 앞을 막지 않습니다.
    - 보강 스케줄러는 주기마다 공휴일 행을 모두 읽어 행이 있는 연도 목록을 만들고, `deposit_waiting_year`가 그 목록에 든 대기 행만 `ORDER BY id LIMIT :n FOR UPDATE SKIP LOCKED`로 골라 PENDING으로 되돌립니다. 되돌리는 일을 공휴일 마이그레이션에 한 번 맡기지 않고 주기 작업으로 두므로, 롤링 배포 중 마이그레이션과 동시에 대기 상태가 된 행도 다음 주기에 돌아옵니다. 데이터가 여전히 없는 연도의 행은 조회되지 않아 다른 행을 막지 않습니다.
 4. 지연 측정(S-01, D-06)

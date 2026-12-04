@@ -243,7 +243,7 @@ Initializr(Boot 4.2.0, Kotlin, Java 21)가 생성한 골격에서 아래만 바�
 | Kotest에서 띄운 컨텍스트로 `@ServiceConnection` 컨테이너가 연결되는지 | 통합 스펙에서 Flyway 마이그레이션과 `ddl-auto=validate`가 통과하는지 봅니다. | 연결됩니다. Flyway가 Testcontainers의 PostgreSQL 18.7에 접속했습니다. 첫 스키마를 추가한 뒤 V1, V2와 샘플 사업장 시드가 적용되는 것을 `SchemaSpec`으로 확인했습니다. `BusinessEntity`를 추가한 뒤 `ddl-auto=validate`도 통과합니다. |
 | `testcontainers-junit-jupiter`를 빼도 되는지 | 뺀 상태로 위 통합 스펙이 통과하는지 봅니다. | 빼도 됩니다. 이 의존성 없이 통합 스펙이 통과했습니다. |
 | Docker 엔진 버전과 Testcontainers 2.0.5의 연결 | 데몬을 켠 뒤 `docker version`과 통합 스펙 실행으로 봅니다. | Docker 엔진 29.2.0(API 1.53)에서 Testcontainers 2.0.5가 연결되었습니다. 같은 날 Docker Desktop을 업데이트한 뒤 엔진 29.10.1(API 1.57)에서도 테스트 4건이 모두 통과했습니다. |
-| Hibernate 7.4에서 Jackson 3만 있을 때 JSON 매퍼가 자동으로 선택되는지 | JSON 컬럼은 엔티티가 아니라 `JdbcTemplate` SQL(`?::jsonb`)로 다루기로 해서 확인하지 않았습니다. | 해당 없음 |
+| Hibernate 7.4에서 Jackson 3만 있을 때 JSON 매퍼가 자동으로 선택되는지 | 엔티티의 문자열 필드에 `@JdbcTypeCode(SqlTypes.JSON)`을 붙여 jsonb 컬럼(`raw_payload`, `payload`)을 매핑했습니다. 별도 JSON 매퍼 설정 없이 읽기와 `ddl-auto=validate`가 통과합니다. | 확인(2026-12-04) |
 | `Arb.bind`가 value class를 지원하는지 | value class를 쓰지 않아 확인하지 않았습니다. | 해당 없음 |
 
 이 밖에 다음을 함께 확인했습니다.

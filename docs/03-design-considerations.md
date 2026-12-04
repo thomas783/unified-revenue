@@ -172,6 +172,15 @@ DB 방언: DB 제품을 정하면 A와 B의 실제 문법도 정해집니다. H2
 
 결정(2026-12-03, 사용자): 위 제안대로 합니다.
 
+구현(2026-12-04, 사용자): `revenue`, `revenue_claim`, `first_sale_notification`, `business`, `holiday`를 모두 JPA 엔티티로 매핑하고, 앱이 뜰 때 `ddl-auto=validate`로 검증합니다. 알림 출력(행 하나 잠금 → 출력 → 출력 시각 기록)과 입금예정일 보강(묶음 잠금 → 계산 → 갱신)은 Spring Data JPA로 합니다.
+- 잠금: `PESSIMISTIC_WRITE`에 잠금 대기시간 -2를 줍니다. PostgreSQL에서는 `FOR NO KEY UPDATE … SKIP LOCKED`가 됩니다.
+- 부분 인덱스: 보강의 상태 조건은 바인드 파라미터가 아니라 JPQL 리터럴로 씁니다. 파라미터로 넘기면 일반 계획이 부분 인덱스(`WHERE deposit_status = 'PENDING'`)를 쓰지 못하기 때문입니다.
+- 배치 UPDATE: 적재 뒤 바뀌지 않는 컬럼은 `updatable = false`로 둡니다. 그래서 UPDATE가 보강 컬럼만 담은 같은 문장이 되어 JDBC 배치로 묶이고, jsonb 원문을 다시 보내지 않습니다.
+- 출력 시각: `printed_at`은 지금처럼 DB 시계(`clock_timestamp()`)로 기록합니다(D-06). `deposit_calculated_at`은 측정에 쓰지 않으므로 주입한 `Clock`으로 기록합니다(D-09).
+- SQL로 남긴 것: 적재의 여러 행 `INSERT … ON CONFLICT DO NOTHING RETURNING`, 원문 jsonb 비교, 알림 후보 선택(`INSERT … SELECT DISTINCT ON`)은 JPA로 표현할 수 없어 `JdbcTemplate` SQL로 둡니다.
+
+전환 전후의 성능 비교는 [10](./10-load-test.md) 9절에 있습니다.
+
 상태: 결정
 
 ## 데이터와 API
