@@ -12,7 +12,7 @@
 |---|---|---|---|
 | `revenue.ingest.records` | `revenue_ingest_records_total` | `revenue_type`, `result` | 적재 API가 처리한 레코드 수 |
 | `revenue.ingest.retries` | `revenue_ingest_retries_total` | 없음 | 잠금 충돌로 저장을 다시 실행한 횟수 |
-| `first.sale.notifications.enqueued` | `first_sale_notifications_enqueued_total` | 없음 | 만든 알림 대기 행 수 |
+| `first.sale.notifications.enqueued` | `first_sale_notifications_enqueued_total` | 없음 | 커밋된 알림 대기 행 수 |
 | `first.sale.notifications.printed` | `first_sale_notifications_printed_total` | `revenue_type` | 콘솔에 출력한 첫 매출 알림 수 |
 | `first.sale.notification.latency` | `first_sale_notification_latency_seconds` | 없음 | 매출 저장부터 콘솔 출력까지의 지연(타이머). 과제 §4의 공식 지표입니다. |
 | `first.sale.notification.latency.from.received` | `first_sale_notification_latency_from_received_seconds` | 없음 | 요청 수신부터 콘솔 출력까지의 지연(타이머). 보조 지표입니다. |
@@ -28,6 +28,7 @@
 
 - `revenue.ingest.records`는 요청 처리가 끝난 뒤 셉니다. 400이나 503으로 요청 전체가 거부되면 그 요청의 레코드는 세지 않습니다. 채널별로 새로 저장한 건수는 `result="created"`로 거릅니다.
 - `revenue.ingest.retries`는 평소에 0이어야 합니다. 적재는 테이블 순서와 유일 키 순서를 고정해 쓰므로([ERD.md](ERD.md) 5절), 이 값이 늘면 잠금 순서를 다시 봅니다.
+- `first.sale.notifications.enqueued`는 `FirstSaleNotificationEnqueuer`가 적재 트랜잭션이 커밋된 뒤(`@TransactionalEventListener(AFTER_COMMIT)`) 셉니다. 롤백되거나 재시도로 버려진 시도에서 넣은 행은 세지 않습니다.
 - 알림 대기 행 카운터는 처음에 `first.sale.notifications.created`였습니다. OpenMetrics가 카운터의 `_created` 접미사를 생성 시각 용도로 예약해 두어 이름이 바뀌어 나왔으므로, `enqueued`로 고쳤습니다(D-06).
 - `deposit.dates.calculated`에는 처음에 `result` 태그(`done`, `waiting_calendar`)도 있었습니다. 2026-12-04에 공휴일이 적재되지 않은 연도를 기다리는 처리를 빼면서 이 태그도 없앴습니다([ERD.md](ERD.md) E-11).
 - 두 지연 타이머는 백분위 히스토그램(`publishPercentileHistogram()`)으로 등록하므로 `_bucket` 시계열도 함께 나옵니다. Prometheus에서는 다음 식으로 p95를 봅니다.

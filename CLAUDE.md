@@ -26,9 +26,11 @@ JDK 21을 씁니다. Gradle 툴체인이 21로 고정되어 있고, Docker가 �
 
 ### 패키지와 의존 방향
 
-기능 패키지는 `ingest`(적재 API), `notification`(첫 매출 알림), `deposit`(입금예정일 보강), `record`(여러 기능이 함께 쓰는 매출 레코드 타입과 테이블 매핑), `business`(사업장)입니다. 그 밖에 공용 상수(시간대, 지표 이름)를 두는 `common`과 스프링 설정을 두는 `config`가 있고, `common`은 다른 패키지에 의존하지 않습니다. 의존은 한 방향으로만 흐릅니다. `ingest`는 `notification`과 `record`에, `notification`은 `record`와 `business`에, `deposit`은 `record`에 의존하고, `record`는 다른 기능 패키지에 의존하지 않습니다. 순환 의존은 허용하지 않습니다. 두 기능이 서로를 필요로 하면 함께 쓰는 타입을 더 아래 패키지로 내립니다. 구체 구조와 흐름은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)에 있습니다.
+기능 패키지는 `revenue`(매출 레코드와 테이블 매핑, 그리고 그 유스케이스인 적재 API와 입금예정일 보강), `notification`(첫 매출 알림), `business`(사업장)입니다. 그 밖에 공용 상수(시간대, 지표 이름)를 두는 `common`과 스프링 설정을 두는 `config`가 있고, `common`은 다른 패키지에 의존하지 않습니다. 의존은 한 방향으로만 흐릅니다. `notification`은 `revenue`, `business`, `common`에, `revenue`는 `common`에, `config`는 `common`에 의존합니다. `revenue`는 `notification`을 모르고, 새로 저장한 승인을 트랜잭션 안의 동기 이벤트(`ApprovalsStoredEvent`)로 알릴 뿐입니다([D-02](docs/DESIGN_DECISIONS.md)). 순환 의존은 허용하지 않습니다. 두 기능이 서로를 필요로 하면 함께 쓰는 타입을 더 아래 패키지로 내리거나, 아래 기능이 이벤트를 발행하고 위 기능이 받게 해 방향을 뒤집습니다(예: `revenue`의 `ApprovalsStoredEvent`를 `notification`이 받음). 구체 구조와 흐름은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)에 있습니다.
 
-기능 패키지 안은 역할에 따라 `api`(컨트롤러, 요청·응답 DTO, 예외 처리기), `application`(서비스, 입력 검증, 처리 결과와 예외), `domain`(도메인 타입), `persistence`(엔티티, 리포지토리, 행 타입)로 나눕니다. 파일이 몇 개뿐인 패키지는 나누지 않습니다.
+기능 패키지 안은 역할에 따라 `api`(컨트롤러, 예외 처리기), `application`(서비스, 입력 검증, 이벤트, 예외), `domain`(도메인 타입), `persistence`(엔티티, 리포지토리)로 나눕니다. 유스케이스가 여럿인 기능은 `application` 아래를 유스케이스마다 나눕니다(예: `revenue/application/ingest`, `revenue/application/deposit`). 파일이 몇 개뿐인 패키지는 나누지 않습니다.
+
+계층 사이에서 데이터만 나르는 클래스(요청·응답 DTO, 처리 결과, 행 타입)는 그 클래스를 가진 계층의 `dto` 하위 패키지에 둡니다(예: `revenue/api/dto`, `revenue/application/ingest/dto`, `notification/persistence/dto`). 동작이 있는 도메인 값과 이벤트는 `dto`로 옮기지 않고 원래 계층에 둡니다.
 
 ### 다중 인스턴스 전제
 
@@ -69,7 +71,7 @@ DDL은 Flyway 마이그레이션 SQL로 관리하고, `IF (NOT) EXISTS`로 다�
 
 ### 채널별 처리
 
-revenue_type마다 달라지는 채널 필드 해석과 채널별 판단(예: 네이버 배송비 라인)은 `ChannelFieldsParser` 전략 구현에 둡니다. 구현은 revenue_type마다 하나씩 `@Component` 클래스로 만들어 `ingest/application/channel/<타입>` 패키지에 두고, `RevenueRecordParser`가 목록으로 주입받아 revenue_type으로 고릅니다. 기동할 때 타입마다 전략이 정확히 하나씩 있는지 검사하므로, revenue_type을 추가하면 전략도 함께 추가합니다. 서비스는 채널을 알지 않고 `ChannelDetail`이 알려 주는 값(예: `firstSaleEligible`)만 봅니다. 공통 필드 검증과 `card_number` 제거 같은 보안 처리는 전략에 두지 않고 `RevenueRecordParser`의 공통 단계에서 합니다([D-05](docs/DESIGN_DECISIONS.md)).
+revenue_type마다 달라지는 채널 필드 해석과 채널별 판단(예: 네이버 배송비 라인)은 `ChannelFieldsParser` 전략 구현에 둡니다. 구현은 revenue_type마다 하나씩 `@Component` 클래스로 만들어 `revenue/application/ingest/channel/<타입>` 패키지에 두고, `RevenueRecordParser`가 목록으로 주입받아 revenue_type으로 고릅니다. 기동할 때 타입마다 전략이 정확히 하나씩 있는지 검사하므로, revenue_type을 추가하면 전략도 함께 추가합니다. 서비스는 채널을 알지 않고 `ChannelDetail`이 알려 주는 값(예: `firstSaleEligible`)만 봅니다. 공통 필드 검증과 `card_number` 제거 같은 보안 처리는 전략에 두지 않고 `RevenueRecordParser`의 공통 단계에서 합니다([D-05](docs/DESIGN_DECISIONS.md)).
 
 ### 입력 검증
 
@@ -101,7 +103,7 @@ API 응답과 알림 대기 행 `payload`의 JSON 키는 요청 형식(과제 �
 
 적재 트랜잭션의 동시 실행 상한(`revenue.ingest.max-concurrent-writes`)은 DB 연결 풀(`spring.datasource.hikari.maximum-pool-size`)보다 작게 둡니다. 남은 연결은 배경 작업(알림 출력, 입금예정일 보강)이 함께 씁니다. 배경 작업을 추가해도 전용 연결 풀을 만들지 않고, 연결을 오래 쥐지 않도록 한 번에 처리하는 양을 제한합니다([D-02](docs/DESIGN_DECISIONS.md)).
 
-첫 매출 알림은 적재 트랜잭션이 아웃박스 행을 만들고, 커밋된 뒤에만 출력합니다(`@TransactionalEventListener(AFTER_COMMIT)`와 5초 주기 조회). 출력은 행 하나에 트랜잭션 하나이고, 행을 잠근 트랜잭션 안에서 출력한 뒤 출력 시각을 기록합니다. 첫 매출 판정은 적재 트랜잭션의 유일 제약이 하고, 출력하는 쪽은 다시 판정하지 않습니다([D-02](docs/DESIGN_DECISIONS.md)).
+첫 매출 알림의 아웃박스 행은 적재 트랜잭션 안에서 만듭니다. `RevenueIngestWriter`가 새로 저장한 승인을 `ApprovalsStoredEvent`로 발행하면, `FirstSaleNotificationEnqueuer`가 같은 트랜잭션에서 동기로 받아 행을 넣습니다. 이 리스너는 `@Transactional(propagation = MANDATORY)`이므로 트랜잭션 밖에서 불리면 실패합니다. 알림은 커밋된 뒤에만 출력합니다(`@TransactionalEventListener(AFTER_COMMIT)`와 5초 주기 조회). 출력은 행 하나에 트랜잭션 하나이고, 행을 잠근 트랜잭션 안에서 출력한 뒤 출력 시각을 기록합니다. 첫 매출 판정은 적재 트랜잭션의 유일 제약이 하고, 출력하는 쪽은 다시 판정하지 않습니다([D-02](docs/DESIGN_DECISIONS.md)).
 
 ## 5. 로깅
 

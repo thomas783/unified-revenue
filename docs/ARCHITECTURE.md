@@ -8,39 +8,44 @@
 
 ```
 com.assignment.revenue
-├── ingest/            적재 API
-│   ├── api/           컨트롤러(POST /api/v1/revenues), 응답 DTO, 예외 처리기
-│   ├── application/   입력 검증(RevenueRecordParser), 재시도(RevenueIngestService),
-│   │   │              적재 트랜잭션(RevenueIngestWriter), 처리 결과와 예외
-│   │   └── channel/   revenue_type별 채널 필드 전략(card, deliveryapp, onlineshopping)
-│   └── persistence/   적재 SQL(RevenueIngestRepository), 알림 대기 행(NotificationRow)
-├── notification/      첫 매출 알림
-│   ├── application/   커밋 직후 출력과 주기 조회(FirstSaleNotificationDispatcher),
-│   │                  행 하나 출력(FirstSaleNotificationPrinter), 출력 포트와 콘솔 구현, 문구 재료 생성
-│   ├── domain/        문구 재료(FirstSaleNotificationPayload), 채널 표시 이름(ChannelName)
-│   └── persistence/   아웃박스 엔티티와 리포지토리
-├── deposit/           입금예정일 보강
-│   ├── application/   주기 작업(DepositDateScheduler), 묶음 처리(DepositDateEnricher), 설정
-│   ├── domain/        영업일 달력(BusinessDayCalendar)
-│   └── persistence/   보강 대상을 잠그는 리포지토리(DepositTargetRepository), 공휴일 엔티티와 리포지토리
-├── record/            여러 기능이 함께 쓰는 매출 레코드
-│   ├── domain/        RevenueRecord, RecordKey, RevenueRowKey, RecordStatus, RevenueType, ChannelDetail, DepositStatus
-│   └── persistence/   revenue 매핑(RevenueEntity, 승인 행과 취소 행을 status로 구분)
-├── business/          사업장 엔티티와 리포지토리(알림의 상호명)
-├── common/            여러 기능이 함께 쓰는 상수: 시간대(KST), 지표 이름과 태그 키(MetricNames, MetricTags)
-└── config/            스프링 설정: Clock, 비동기 실행, 주기 작업 스위치, 동시 실행 제한
+├── revenue/              매출 레코드와 그 유스케이스(적재, 입금예정일 보강)
+│   ├── api/              컨트롤러(RevenueIngestController, POST /api/v1/revenues), 예외 처리기
+│   │   └── dto/          응답 DTO(IngestResponse, RecordResultResponse)
+│   ├── application/
+│   │   ├── ingest/       입력 검증(RevenueRecordParser), 재시도(RevenueIngestService),
+│   │   │   │             적재 트랜잭션(RevenueIngestWriter), 저장 이벤트(ApprovalsStoredEvent), 예외
+│   │   │   ├── channel/  revenue_type별 채널 필드 전략(card, deliveryapp, onlineshopping)
+│   │   │   └── dto/      처리 결과(IngestResult, ParseResult, RecordOutcome, ChannelFieldsResult, StoredApproval)
+│   │   └── deposit/      주기 작업(DepositDateScheduler), 묶음 처리(DepositDateEnricher), 설정
+│   ├── domain/           RevenueRecord, RecordKey, RevenueRowKey, RecordStatus, RevenueType, ChannelDetail,
+│   │                     DepositStatus, 영업일 달력(BusinessDayCalendar)
+│   └── persistence/      revenue 매핑(RevenueEntity, 승인 행과 취소 행을 status로 구분), 적재 SQL(RevenueIngestRepository),
+│                         보강 대상을 잠그는 리포지토리(DepositTargetRepository), 공휴일 엔티티와 리포지토리
+├── notification/         첫 매출 알림
+│   ├── application/      알림 대기 행 생성(FirstSaleNotificationEnqueuer), 커밋 이벤트(FirstSaleNotificationsEnqueuedEvent),
+│   │                     커밋 직후 출력과 주기 조회(FirstSaleNotificationDispatcher),
+│   │                     행 하나 출력(FirstSaleNotificationPrinter), 출력 포트와 콘솔 구현, 문구 재료 생성
+│   ├── domain/           문구 재료(FirstSaleNotificationPayload), 채널 표시 이름(ChannelName)
+│   └── persistence/      아웃박스 엔티티, 잠금과 출력 기록(FirstSaleNotificationRepository),
+│       │                 알림 대기 행 넣기 SQL(FirstSaleNotificationInsertRepository)
+│       └── dto/          알림 대기 행(NotificationRow)
+├── business/             사업장 엔티티와 리포지토리(알림의 상호명)
+├── common/               여러 기능이 함께 쓰는 상수: 시간대(KST), 지표 이름과 태그 키(MetricNames, MetricTags)
+└── config/               스프링 설정: Clock, 비동기 실행, 주기 작업 스위치, 동시 실행 제한
 ```
 
-기능 사이의 의존은 한 방향입니다.
+패키지 사이의 의존은 한 방향입니다.
 
 ```
-ingest ──────▶ notification ──────▶ business
-   │                 │
-   └────────▶ record ◀────────── deposit
+notification ──▶ revenue ──▶ common ◀── config
+     │                         ▲
+     ├─────────────────────────┘
+     ▼
+  business
 ```
 
-- `ingest`가 `notification`에 의존하는 것은 적재 트랜잭션이 아웃박스 행을 만들기 때문입니다. 문구 재료는 `notification`의 팩토리가 만들고, 적재는 커밋 이벤트(`FirstSaleNotificationsEnqueuedEvent`)를 발행합니다. `notification`은 `ingest`를 모릅니다.
-- `record`는 가장 아래 층입니다. 적재의 입력이면서 알림의 재료인 `RevenueRecord`와, 보강과 알림이 함께 읽는 매출 테이블 매핑을 둡니다. 다른 기능 패키지에 의존하지 않습니다.
+- `revenue`는 매출 레코드(`RevenueRecord`)와 `revenue` 테이블 매핑, 그리고 이 데이터를 다루는 두 유스케이스인 적재(`application/ingest`)와 입금예정일 보강(`application/deposit`)을 함께 둡니다. `common` 말고는 다른 패키지에 의존하지 않고, `notification`을 모릅니다.
+- `notification`이 `revenue`에 의존하는 것은 알림이 매출 타입(`RevenueRecord`, `RevenueType`)과 매출 행 엔티티(`RevenueEntity`)를 읽고, 적재가 발행하는 `ApprovalsStoredEvent`를 받기 때문입니다. 적재는 새로 저장한 승인을 이 이벤트로 알릴 뿐, 누가 받는지 모릅니다. 알림 대기 행을 고르고 넣는 일은 `notification`의 `FirstSaleNotificationEnqueuer`가 합니다. 적재가 알림 쪽을 직접 부르지 않고 이벤트를 쓰는 이유는 [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) D-02에 있습니다.
 - 모든 기능은 `common`의 상수(시간대, 지표 이름)와 `config`가 등록한 `Clock`을 쓸 수 있습니다. `common`은 다른 패키지에 의존하지 않습니다.
 
 ## 핵심 흐름
@@ -53,8 +58,10 @@ ingest ──────▶ notification ──────▶ business
    1. 같은 요청 안에서 행 키(source, source_txn_id, status)가 겹치면 배열 순서상 첫 레코드만 남깁니다.
    2. 승인과 취소를 함께 `revenue`에 여러 행 `INSERT … ON CONFLICT (source, source_txn_id, status) DO NOTHING RETURNING` 한 문장으로 넣습니다.
    3. 들어가지 않은 행은 저장된 원문과 한 번의 조회에서 jsonb로 비교해 DUPLICATE나 CONFLICT로 답합니다.
-   4. 새로 들어간 승인 가운데 영업일이 오늘이고, 금액이 0보다 크고, 알림 대상 채널인 것으로 아웃박스 행을 넣습니다. 같은 키의 취소가 있는 승인을 거르고, 사업장·영업일마다 배열 순서상 첫 건만 고르며, 이미 행이 있는 사업장·영업일은 건너뜁니다(유일 제약).
-   5. 새 아웃박스 행이 있으면 그 id로 이벤트를 발행합니다.
+   4. 새로 들어간 승인이 있으면 그 레코드와 매출 행 id를 `ApprovalsStoredEvent`로 발행합니다. 이 이벤트는 트랜잭션 안에서 동기로 전달되므로, 받는 쪽이 쓴 행도 매출 행과 함께 커밋되거나 함께 롤백됩니다.
+   5. `notification`의 `FirstSaleNotificationEnqueuer`가 이벤트를 받아, 영업일이 오늘이고 금액이 0보다 크고 알림 대상 채널인 승인으로 아웃박스 행을 넣습니다(`FirstSaleNotificationInsertRepository`). 같은 키의 취소가 있는 승인을 거르고, 사업장·영업일마다 배열 순서상 첫 건만 고르며, 이미 행이 있는 사업장·영업일은 건너뜁니다(유일 제약). 이 리스너는 `@Transactional(propagation = MANDATORY)`이므로 트랜잭션 밖에서 불리면 바로 실패합니다.
+   6. 새 아웃박스 행이 있으면 리스너가 그 id로 커밋 이벤트(`FirstSaleNotificationsEnqueuedEvent`)를 발행합니다.
+   7. `RevenueIngestWriter.store`는 레코드마다의 결과(`RecordOutcome` 목록)를 돌려줍니다.
 4. 잠금 충돌(데드락, 직렬화 오류)이 나면 서비스가 트랜잭션 전체를 최대 3번 실행하고, 그래도 실패하면 503으로 답합니다.
 
 데드락을 막으려고 테이블은 `revenue` → `first_sale_notification` 순서로 쓰고, 각 INSERT의 행은 유일 키 순서로 정렬합니다. `revenue`의 행은 `RevenueRowKey`(source, source_txn_id, status) 순서입니다([ERD.md](ERD.md) 5절). 응답 형식은 [API.md](API.md)에 있습니다.
