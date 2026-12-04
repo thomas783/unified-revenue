@@ -86,9 +86,10 @@ com.assignment.revenue
 │                         보강 대상을 잠그는 리포지토리(DepositTargetRepository)
 ├── notification/         첫 매출 알림
 │   ├── application/      알림 대기 행 생성(FirstSaleNotificationEnqueuer), 커밋 이벤트(FirstSaleNotificationsEnqueuedEvent),
+│   │                     후보에서 뺀 승인 수 이벤트(FirstSaleApprovalsSkippedEvent),
 │   │                     커밋 직후 출력과 주기 조회(FirstSaleNotificationDispatcher),
 │   │                     행 하나 출력(FirstSaleNotificationPrinter), 출력 포트와 콘솔 구현, 문구 재료 생성
-│   ├── domain/           문구 재료(FirstSaleNotificationPayload), 채널 표시 이름(ChannelName)
+│   ├── domain/           문구 재료(FirstSaleNotificationPayload), 채널 표시 이름(ChannelName), 후보에서 뺀 이유(FirstSaleSkipReason)
 │   └── persistence/      아웃박스 엔티티, 잠금과 출력 기록(FirstSaleNotificationRepository),
 │       │                 알림 대기 행 넣기 SQL(FirstSaleNotificationInsertRepository)
 │       └── dto/          알림 대기 행(NotificationRow)

@@ -286,6 +286,8 @@ class RevenueIngestApiTest(
 
         `when`("지난 영업일, 0원, 네이버 배송비 승인만 오면") {
             clearTransactionalTables()
+            fun skipped(reason: String) = counter("first.sale.notifications.skipped", "reason", reason)
+            val skippedBefore = listOf("not_today", "non_positive_amount", "not_eligible").associateWith(::skipped)
             post(
                 array(
                     record(2003, "SHINHAN", "70006", businessDate = "2026-11-26"),
@@ -301,6 +303,10 @@ class RevenueIngestApiTest(
             then("모두 저장하지만 알림 대기 행은 만들지 않는다") {
                 countRows("APPROVED") shouldBe 3L
                 count("first_sale_notification") shouldBe 0L
+            }
+
+            then("알림 후보에서 뺀 승인을 이유별로 센다") {
+                skippedBefore.forEach { (reason, before) -> skipped(reason) shouldBe before + 1.0 }
             }
         }
 
@@ -490,6 +496,20 @@ class RevenueIngestApiTest(
                 countRows("APPROVED") shouldBe 0L
                 count("first_sale_notification") shouldBe 0L
                 counter("revenue.ingest.retries") shouldBe retriesBefore + 3.0
+            }
+        }
+
+        `when`("후보가 아닌 승인과 후보 승인을 함께 저장하다 알림 대기 행에서 잠금 충돌이 한 번 나면") {
+            clearTransactionalTables()
+            val skippedBefore = counter("first.sale.notifications.skipped", "reason", "not_today")
+            // 첫 시도는 후보를 가린 뒤 알림 대기 행 INSERT에서 실패하고, 다시 실행한 시도가 커밋된다.
+            val response = withInjectedDeadlocks(failures = 1, table = "first_sale_notification") {
+                post(array(record(2011, "SHINHAN", "80021", businessDate = "2026-11-26"), record(2012, "SHINHAN", "80022")))
+            }
+
+            then("버려진 첫 시도는 세지 않고 커밋된 승인만 한 번 센다") {
+                response.statusCode() shouldBe 200
+                counter("first.sale.notifications.skipped", "reason", "not_today") shouldBe skippedBefore + 1.0
             }
         }
 

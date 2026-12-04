@@ -8,6 +8,7 @@ object MetricNames {
     const val INGEST_RECORDS = "revenue.ingest.records"
     const val INGEST_RETRIES = "revenue.ingest.retries"
     const val NOTIFICATIONS_ENQUEUED = "first.sale.notifications.enqueued"
+    const val NOTIFICATIONS_SKIPPED = "first.sale.notifications.skipped"
     const val NOTIFICATIONS_PRINTED = "first.sale.notifications.printed"
     const val NOTIFICATION_LATENCY = "first.sale.notification.latency"
     const val NOTIFICATION_LATENCY_FROM_RECEIVED = "first.sale.notification.latency.from.received"
@@ -19,6 +20,7 @@ object MetricTags {
     const val REVENUE_TYPE = "revenue_type"
     const val RESULT = "result"
     const val STATUS = "status"
+    const val REASON = "reason"
 
     /** revenue_type을 읽기 전에 거른 레코드에 붙이는 revenue_type 값. */
     const val UNKNOWN = "UNKNOWN"

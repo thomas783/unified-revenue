@@ -6,13 +6,14 @@
 
 ## 지표
 
-애플리케이션이 직접 만드는 지표는 아래 7개이고, 이름과 태그 키는 코드의 `common/Metrics.kt`(`MetricNames`, `MetricTags`)에 모여 있습니다. Micrometer 이름의 점은 Prometheus에서 밑줄이 되고, 카운터 이름에는 `_total`, 타이머 이름에는 `_seconds`가 붙습니다.
+애플리케이션이 직접 만드는 지표는 아래 8개이고, 이름과 태그 키는 코드의 `common/Metrics.kt`(`MetricNames`, `MetricTags`)에 모여 있습니다. Micrometer 이름의 점은 Prometheus에서 밑줄이 되고, 카운터 이름에는 `_total`, 타이머 이름에는 `_seconds`가 붙습니다.
 
 | Micrometer 이름 | Prometheus 이름 | 태그 | 뜻 |
 |---|---|---|---|
 | `revenue.ingest.records` | `revenue_ingest_records_total` | `revenue_type`, `result` | 적재 API가 처리한 레코드 수 |
 | `revenue.ingest.retries` | `revenue_ingest_retries_total` | 없음 | 잠금 충돌로 저장이 실패한 횟수. 시도마다 세므로 마지막 실패도 들어갑니다(세 번 모두 실패하면 3이 늘고 503으로 응답) |
 | `first.sale.notifications.enqueued` | `first_sale_notifications_enqueued_total` | 없음 | 커밋된 알림 대기 행 수 |
+| `first.sale.notifications.skipped` | `first_sale_notifications_skipped_total` | `reason` | 새로 저장된 승인 가운데 첫 매출 알림 후보에서 뺀 수 |
 | `first.sale.notifications.printed` | `first_sale_notifications_printed_total` | `revenue_type` | 콘솔에 출력한 첫 매출 알림 수 |
 | `first.sale.notification.latency` | `first_sale_notification_latency_seconds` | 없음 | 매출 저장부터 콘솔 출력까지의 지연(타이머). 과제 §4의 공식 지표입니다. |
 | `first.sale.notification.latency.from.received` | `first_sale_notification_latency_from_received_seconds` | 없음 | 요청 수신부터 콘솔 출력까지의 지연(타이머). 보조 지표입니다. |
@@ -23,12 +24,14 @@
 - `revenue_type`은 `CARD`, `DELIVERY_APP`, `ONLINE_SHOPPING`입니다. `revenue.ingest.records`에서 INVALID 레코드는 언제나 `UNKNOWN`입니다. 검증에 실패한 레코드에는 revenue_type을 붙이지 않기 때문입니다.
 - `revenue.ingest.records`의 `result`는 `created`, `duplicate`, `conflict`, `invalid`입니다. 적재 API 응답의 결과를 소문자로 쓴 값입니다([API.md](API.md)).
 - `deposit.dates.calculated`의 `status`는 처리한 `revenue` 행의 `status`로, `APPROVED`나 `CANCELED`입니다.
+- `first.sale.notifications.skipped`의 `reason`은 `non_positive_amount`(금액이 0 이하), `not_today`(영업일이 오늘이 아님), `not_eligible`(네이버 배송비 라인처럼 채널 필드로 보아 대상이 아님)입니다. 여러 이유에 걸리면 이 순서로 앞의 것 하나만 셉니다([SPEC_DECISIONS.md](SPEC_DECISIONS.md) S-02, S-11).
 
 지표마다 알아 둘 점은 다음과 같습니다.
 
 - `revenue.ingest.records`는 요청 처리가 끝난 뒤 셉니다. 400이나 503으로 요청 전체가 거부되면 그 요청의 레코드는 세지 않습니다. 채널별로 새로 저장한 건수는 `result="created"`로 거릅니다.
 - `revenue.ingest.retries`는 평소에 0이어야 합니다. 적재는 테이블 순서와 유일 키 순서를 고정해 쓰므로([ERD.md](ERD.md) 5절), 이 값이 늘면 잠금 순서를 다시 봅니다.
 - `first.sale.notifications.enqueued`는 `FirstSaleNotificationEnqueuer`가 적재 트랜잭션이 커밋된 뒤(`@TransactionalEventListener(AFTER_COMMIT)`) 셉니다. 롤백되거나 재시도로 버려진 시도에서 넣은 행은 세지 않습니다.
+- `first.sale.notifications.skipped`도 같은 클래스가 커밋된 뒤 셉니다. 알림이 없을 때 정책상 제외인지 누락인지 가리려고 둡니다. 예를 들어 `not_today`가 자정 직후에 늘면 지난 영업일 매출이 늦게 들어온 것입니다. 후보가 된 뒤 SQL에서 빠지는 경우(이미 알린 사업장, 같은 키의 취소가 있는 승인, 같은 사업장의 첫 건이 아닌 승인)는 세지 않습니다.
 - 알림 대기 행 카운터는 처음에 `first.sale.notifications.created`였습니다. OpenMetrics가 카운터의 `_created` 접미사를 생성 시각 용도로 예약해 두어 이름이 바뀌어 나왔으므로, `enqueued`로 고쳤습니다(D-06).
 - `deposit.dates.calculated`에는 처음에 `result` 태그(`done`, `waiting_calendar`)도 있었습니다. 2026-12-04에 공휴일이 적재되지 않은 연도를 기다리는 처리를 빼면서 이 태그도 없앴습니다([ERD.md](ERD.md) E-11).
 - 두 지연 타이머는 백분위 히스토그램(`publishPercentileHistogram()`)으로 등록하므로 `_bucket` 시계열도 함께 나옵니다. Prometheus에서는 다음 식으로 p95를 봅니다.
