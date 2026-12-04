@@ -42,6 +42,16 @@ class FirstSaleNotificationPayloadTest : DescribeSpec({
         }
     }
 
+    describe("toMessage") {
+
+        it("제목 줄과 본문 줄을 과제 템플릿대로 만들고 금액에 천 단위 쉼표를 붙인다") {
+            FirstSaleNotificationPayload("맛집식당", "09:14", "신한카드", 15000).toMessage() shouldBe
+                "오늘 첫 매출이 확인됐어요\n맛집식당 사장님, 09:14 신한카드에서 15,000원 매출이 발생했어요. 오늘도 힘내세요!"
+            FirstSaleNotificationPayload("사업장 2002", "00:00", "네이버 스마트스토어", 1234567).toMessage().lines()[1] shouldBe
+                "사업장 2002 사장님, 00:00 네이버 스마트스토어에서 1,234,567원 매출이 발생했어요. 오늘도 힘내세요!"
+        }
+    }
+
     describe("ChannelName") {
 
         it("알려진 source는 표시 이름으로 바꾼다") {

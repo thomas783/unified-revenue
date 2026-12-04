@@ -1,0 +1,15 @@
+package com.assignment.revenue.notification.application
+
+import org.springframework.stereotype.Component
+
+/**
+ * 알림 문구를 표준 출력에 그대로 쓴다(docs/03 D-02 출력 수단). 로거를 거치지 않으므로 접두어가 붙지 않는다.
+ * 버퍼에 남은 채 프로세스가 멈춰 사라지지 않도록 쓴 뒤 바로 flush한다. println 하나로 두 줄을 쓰므로 스레드끼리 섞이지 않는다.
+ */
+@Component
+class ConsoleNotificationOutput : NotificationOutput {
+    override fun print(message: String) {
+        System.out.println(message)
+        System.out.flush()
+    }
+}

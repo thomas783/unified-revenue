@@ -7,7 +7,9 @@ import com.assignment.revenue.ingest.domain.RevenueRecord
 import com.assignment.revenue.ingest.persistence.NotificationRow
 import com.assignment.revenue.ingest.persistence.RevenueIngestRepository
 import com.assignment.revenue.notification.application.FirstSaleNotificationPayloadFactory
+import com.assignment.revenue.notification.application.FirstSaleNotificationsEnqueuedEvent
 import org.slf4j.LoggerFactory
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.json.JsonMapper
@@ -29,6 +31,7 @@ class RevenueIngestWriter(
     private val firstSaleNotificationPayloadFactory: FirstSaleNotificationPayloadFactory,
     private val jsonMapper: JsonMapper,
     private val clock: Clock,
+    private val applicationEventPublisher: ApplicationEventPublisher,
 ) {
 
     @Transactional
@@ -59,7 +62,12 @@ class RevenueIngestWriter(
         )
 
         val created = approvalCandidates.filter { it.key in approvalIds }
-        return StoreResult(outcomes, createNotifications(created, approvalIds))
+        val notificationIds = createNotifications(created, approvalIds)
+        if (notificationIds.isNotEmpty()) {
+            // 리스너는 커밋된 뒤에만 받으므로, 롤백되거나 재시도로 버려진 시도의 알림은 출력되지 않는다.
+            applicationEventPublisher.publishEvent(FirstSaleNotificationsEnqueuedEvent(notificationIds))
+        }
+        return StoreResult(outcomes, notificationIds.size)
     }
 
     /** 같은 요청 안에서 키가 겹치면 배열 순서상 첫 레코드만 저장 후보로 남긴다. */
@@ -102,10 +110,10 @@ class RevenueIngestWriter(
      * 같은 키의 클레임이 있는 후보를 거른 뒤 사업장·영업일마다 배열 순서상 첫 건을 고르는 일은
      * 리포지토리 SQL이 한다(docs/02 S-03, S-12).
      */
-    private fun createNotifications(created: List<RevenueRecord>, approvalIds: Map<RecordKey, Long>): Int {
+    private fun createNotifications(created: List<RevenueRecord>, approvalIds: Map<RecordKey, Long>): List<Long> {
         val today = LocalDate.now(clock)
         val candidates = created.filter { it.amount > 0 && it.businessDate == today && it.detail.firstSaleEligible }
-        if (candidates.isEmpty()) return 0
+        if (candidates.isEmpty()) return emptyList()
         val payloads = firstSaleNotificationPayloadFactory.create(candidates)
         val rows = candidates.map {
             NotificationRow(
