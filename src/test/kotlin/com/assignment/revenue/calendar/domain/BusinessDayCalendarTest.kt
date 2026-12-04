@@ -1,5 +1,6 @@
 package com.assignment.revenue.calendar.domain
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.shouldBe
 import java.time.LocalDate
@@ -29,6 +30,25 @@ class BusinessDayCalendarTest : DescribeSpec({
 
         it("연말에서 다음 해로 넘어가며 신정과 주말을 건너뛴다") {
             plusTwo("2026-12-30") shouldBe LocalDate.parse("2027-01-04")
+        }
+
+        it("기준일이 금요일이면 1영업일 뒤는 다음 주 월요일이다") {
+            calendar.plusBusinessDays(LocalDate.parse("2026-11-27"), 1) shouldBe LocalDate.parse("2026-11-30")
+        }
+
+        it("공휴일이 이어지면 모두 건너뛴다") {
+            val longHoliday = BusinessDayCalendar(setOf(LocalDate.parse("2026-11-30"), LocalDate.parse("2026-12-01")))
+            plusTwo("2026-11-27", longHoliday) shouldBe LocalDate.parse("2026-12-03")
+        }
+
+        it("주말에 겹친 공휴일은 한 번만 쉰다") {
+            plusTwo("2026-11-27", BusinessDayCalendar(setOf(LocalDate.parse("2026-11-28")))) shouldBe LocalDate.parse("2026-12-01")
+        }
+
+        it("0 이하의 영업일 수는 받지 않는다") {
+            listOf(0, -1).forEach { days ->
+                shouldThrow<IllegalArgumentException> { calendar.plusBusinessDays(LocalDate.parse("2026-11-27"), days) }
+            }
         }
 
         it("공휴일이 적재되지 않은 연도도 기다리지 않고 주말만 빼고 센다(docs/ERD.md E-11)") {
