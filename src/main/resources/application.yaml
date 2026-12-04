@@ -4,6 +4,20 @@ spring:
   jackson:
     # API 응답과 알림 대기 행 payload의 JSON 키를 요청 형식(§2)과 같은 snake_case로 맞춘다.
     property-naming-strategy: SNAKE_CASE
+  datasource:
+    hikari:
+      # DB 연결 예산(docs/03 D-02). 적재 트랜잭션이 최대 8개(revenue.ingest.max-concurrent-writes)를 쓰고, 남은 2개를
+      # 배경 작업(입금예정일 보강, 알림 주기 조회, 커밋 직후 알림 출력)이 나눠 쓴다. 기본값과 같지만 예산을 드러내려고 적는다.
+      maximum-pool-size: 10
+  task:
+    execution:
+      pool:
+        # 커밋 직후 알림 출력(@Async) 스레드 수. 큐에 상한이 없어 이 수보다 늘지 않는다. 기본값과 같다.
+        core-size: 8
+    scheduling:
+      pool:
+        # 알림 출력의 주기 조회와 입금예정일 보강이 서로 기다리지 않게 스레드를 둘 둔다.
+        size: 2
   jpa:
     open-in-view: false
     hibernate:
@@ -14,3 +28,22 @@ management:
     web:
       exposure:
         include: health,prometheus
+
+notification:
+  dispatcher:
+    # 커밋 직후 출력이 놓친 행(프로세스 중단 등)을 찾아 출력하는 주기 조회 간격
+    poll-interval: PT5S
+
+revenue:
+  ingest:
+    # 적재 트랜잭션의 동시 실행 상한. DB 연결 풀(spring.datasource.hikari.maximum-pool-size)보다 작게 두어 배경 작업이 쓸 연결을 남긴다.
+    max-concurrent-writes: 8
+
+deposit:
+  enrichment:
+    # 입금예정일 보강 스케줄러(docs/03 D-01). 테스트에서는 src/test/resources/config/application.yaml에서 끈다.
+    enabled: true
+    poll-interval: PT1S
+    batch-size: 1000
+    # 과제 §4 "DB 저장에 많은 시간이 걸림"을 재현하는 묶음마다의 지연
+    simulated-delay: PT0S

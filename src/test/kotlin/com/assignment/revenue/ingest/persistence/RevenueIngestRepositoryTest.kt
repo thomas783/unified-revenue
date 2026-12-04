@@ -44,7 +44,7 @@ class RevenueIngestRepositoryTest(
                 revenueIngestRepository.insertCancellations(emptyList(), receivedAt) shouldBe emptySet()
                 revenueIngestRepository.findStoredApprovals(emptyList()) shouldBe emptyMap()
                 revenueIngestRepository.findStoredCancellations(emptyList()) shouldBe emptyMap()
-                revenueIngestRepository.insertNotifications(emptyList()) shouldBe 0
+                revenueIngestRepository.insertNotifications(emptyList()) shouldBe emptyList()
             }
         }
 
@@ -112,23 +112,24 @@ class RevenueIngestRepositoryTest(
                     revenueRecord(sourceTxnId = "N3", businessId = 1001),
                 ),
                 receivedAt,
-            ).associate { it.key.sourceTxnId to it.id }
+            ).associateBy { it.key.sourceTxnId }
             revenueIngestRepository.insertCancellations(
                 listOf(revenueRecord(sourceTxnId = "N2", businessId = 1002, status = RecordStatus.CANCELED)),
                 receivedAt,
             )
 
-            fun row(sourceTxnId: String, businessId: Long) =
-                NotificationRow(businessId, LocalDate.parse("2026-11-27"), ids.getValue(sourceTxnId), 0, "{}")
+            fun row(sourceTxnId: String, businessId: Long) = ids.getValue(sourceTxnId).let {
+                NotificationRow(businessId, LocalDate.parse("2026-11-27"), it.id, it.key, 0, "{}")
+            }
 
             val firstInsert = revenueIngestRepository.insertNotifications(listOf(row("N1", 1001), row("N2", 1002)))
             val secondInsert = revenueIngestRepository.insertNotifications(listOf(row("N3", 1001)))
 
             then("같은 키의 취소가 있는 승인과, 이미 행이 있는 사업장·영업일은 건너뛴다") {
-                firstInsert shouldBe 1
-                secondInsert shouldBe 0
+                firstInsert.size shouldBe 1
+                secondInsert shouldBe emptyList()
                 jdbcTemplate.queryForList("SELECT revenue_id FROM first_sale_notification", Long::class.java) shouldContainExactly
-                    listOf(ids.getValue("N1"))
+                    listOf(ids.getValue("N1").id)
             }
         }
 
@@ -137,22 +138,23 @@ class RevenueIngestRepositoryTest(
             val ids = revenueIngestRepository.insertApprovals(
                 listOf("M1", "M2", "M3").map { revenueRecord(sourceTxnId = it, businessId = 1001) },
                 receivedAt,
-            ).associate { it.key.sourceTxnId to it.id }
+            ).associateBy { it.key.sourceTxnId }
             revenueIngestRepository.insertCancellations(
                 listOf(revenueRecord(sourceTxnId = "M1", businessId = 1001, status = RecordStatus.CANCELED)),
                 receivedAt,
             )
 
-            fun row(sourceTxnId: String, requestIndex: Int) =
-                NotificationRow(1001, LocalDate.parse("2026-11-27"), ids.getValue(sourceTxnId), requestIndex, "{}")
+            fun row(sourceTxnId: String, requestIndex: Int) = ids.getValue(sourceTxnId).let {
+                NotificationRow(1001, LocalDate.parse("2026-11-27"), it.id, it.key, requestIndex, "{}")
+            }
 
             // 넘기는 순서와 상관없이 순번으로 고르는지 보려고 섞어서 넘긴다.
             val inserted = revenueIngestRepository.insertNotifications(listOf(row("M3", 2), row("M1", 0), row("M2", 1)))
 
             then("취소가 있는 승인을 거른 뒤 남은 후보 가운데 순번이 가장 작은 승인 하나만 넣는다") {
-                inserted shouldBe 1
+                inserted.size shouldBe 1
                 jdbcTemplate.queryForList("SELECT revenue_id FROM first_sale_notification", Long::class.java) shouldContainExactly
-                    listOf(ids.getValue("M2"))
+                    listOf(ids.getValue("M2").id)
             }
         }
     }

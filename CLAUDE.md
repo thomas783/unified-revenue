@@ -18,6 +18,7 @@
 | `docs/07-ai-review-log.md` | AI 결과를 고치거나 버린 기록 |
 | `docs/08-questions-for-practitioners.md` | 현업에게 확인할 질문, 답이 없을 때의 가정, 사용자가 정한 항목 |
 | `docs/09-erd.md` | ERD와 테이블 설계 |
+| `docs/10-load-test.md` | 적재 API 부하 테스트 조건과 결과 |
 
 ## 기술 스택
 
@@ -52,6 +53,8 @@
 - 생성자로 주입받는 의존성의 프로퍼티 이름은 타입 이름을 camelCase로 그대로 씁니다(예: `revenueIngestWriter`, `firstSaleNotificationPayloadFactory`, `jdbcTemplate`). `writer`, `parser`, `repository`처럼 줄이지 않고, 목록은 복수형으로 씁니다(예: `channelFieldsParsers`). 테스트 클래스가 주입받는 빈도 같습니다.
 - revenue_type마다 달라지는 채널 필드 해석과 채널별 판단(예: 네이버 배송비 라인)은 `ChannelFieldsParser` 전략 구현에 둡니다. 구현은 revenue_type마다 하나씩 `@Component` 클래스로 만들어 `ingest/application/channel/<타입>` 패키지에 두고, `RevenueRecordParser`가 목록으로 주입받아 revenue_type으로 고릅니다. 기동할 때 타입마다 전략이 정확히 하나씩 있는지 검사하므로, revenue_type을 추가하면 전략도 함께 추가합니다. 서비스는 채널을 알지 않고 `ChannelDetail`이 알려 주는 값(예: `firstSaleEligible`)만 봅니다. 공통 필드 검증과 `card_number` 제거 같은 보안 처리는 전략에 두지 않고 `RevenueRecordParser`의 공통 단계에서 합니다(`docs/03-design-considerations.md` D-05).
 - 레코드 하나의 값 때문에 적재 요청 전체가 실패하지 않게 합니다. DB가 거부하거나 바꿔 저장하는 값(컬럼 길이, 날짜 범위, U+0000과 짝 없는 서로게이트)은 `RevenueRecordParser`가 미리 INVALID로 거릅니다. 컬럼 길이나 타입을 바꾸는 마이그레이션을 추가하면 이 사전 검사도 함께 바꿉니다(`docs/03-design-considerations.md` D-05).
+- 적재 트랜잭션은 동시 실행 상한(`revenue.ingest.max-concurrent-writes`)을 DB 연결 풀보다 작게 두어 배경 작업(알림 출력, 입금예정일 보강 등)이 쓸 연결을 남깁니다. 배경 작업을 추가해도 전용 연결 풀을 만들지 않고 이 몫을 함께 씁니다. 배경 작업은 연결을 오래 쥐지 않도록 한 번에 처리하는 양을 제한합니다(`docs/03-design-considerations.md` D-02).
+- 주기 작업(`@Scheduled`)은 테스트에서 끕니다(`src/test/resources/config/application.yaml`). 주기 작업이 테스트가 만든 행을 동시에 바꾸면 결과가 실행 순서에 따라 달라지기 때문입니다. 주기 작업의 동작은 그 작업의 메서드를 테스트에서 직접 호출해 시험합니다.
 - 잠금 충돌 때 다시 실행하는 쓰기는 별도 빈의 `@Transactional` 메서드로 두고(예: `RevenueIngestWriter.store`), 재시도 루프는 트랜잭션이 없는 호출 쪽(예: `RevenueIngestService`)에 둡니다. 같은 클래스 안의 호출은 프록시를 거치지 않아 트랜잭션이 열리지 않고, 바깥에 트랜잭션이 있으면 PG가 중단시킨 트랜잭션 안에서 다시 시도하게 되기 때문입니다. `TransactionTemplate`은 쓰지 않습니다. 트랜잭션 경계는 첫 SQL이 아닌 뒤쪽 SQL에서 실패를 일으켜, 먼저 쓴 행이 롤백되는지로 테스트합니다.
 - 다른 빈을 주입받지 않고 상태도 없는 클래스는 Spring 빈으로 등록하지 않습니다. 함수만 있으면 Kotlin `object`로 두고, 고정된 값 목록이면 enum으로 둡니다(예: `ChannelName`). 의존성이 생기면 그때 빈으로 바꿉니다. 단, 목록으로 주입받아 고르는 전략 구현은 상태가 없어도 빈으로 둡니다.
 - 기능 패키지는 역할에 따라 `api`(컨트롤러, 요청·응답 DTO, 예외 처리기), `application`(서비스, 입력 검증, 처리 결과와 예외), `domain`(도메인 타입), `persistence`(리포지토리와 행 타입) 하위 패키지로 나눕니다(예: `ingest`). 파일이 몇 개뿐인 패키지는 나누지 않습니다.

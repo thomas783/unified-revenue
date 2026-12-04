@@ -94,6 +94,8 @@
 
 결정(2026-12-03, 사용자): A. "적재 완료"는 원본 행을 커밋한 시점으로 봅니다. 원본 행은 입금예정일 없이 바로 커밋하고, 입금예정일은 별도 스케줄러가 계산해 채웁니다([03](./03-design-considerations.md) D-01). 요청 수신부터 출력까지의 지연도 참고로 함께 측정합니다([03](./03-design-considerations.md) D-06).
 
+측정 기준(2026-12-04, 사용자): 원본 행을 커밋한 시점은 `revenue.created_at`(INSERT 때의 DB `clock_timestamp()`)으로 잽니다. 커밋보다 몇 ms 이르므로 지연을 조금 길게 잡는 쪽입니다. 공식 지표는 `printed_at − created_at`(`first.sale.notification.latency`)이고, 요청 수신 기준(`first.sale.notification.latency.from.received`)은 보조 지표로 함께 보고합니다([10](./10-load-test.md) 7.2절).
+
 상태: 결정
 
 ### S-02 당일과 오늘의 기준과 지난 영업일 레코드

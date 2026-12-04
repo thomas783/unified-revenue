@@ -6,8 +6,11 @@ import com.assignment.revenue.ingest.domain.RecordStatus
 import com.assignment.revenue.ingest.domain.RevenueRecord
 import com.assignment.revenue.ingest.persistence.NotificationRow
 import com.assignment.revenue.ingest.persistence.RevenueIngestRepository
-import com.assignment.revenue.notification.FirstSaleNotificationPayloadFactory
+import com.assignment.revenue.notification.application.FirstSaleNotificationPayloadFactory
+import com.assignment.revenue.notification.application.FirstSaleNotificationsEnqueuedEvent
 import org.slf4j.LoggerFactory
+import org.springframework.context.ApplicationEventPublisher
+import org.springframework.resilience.annotation.ConcurrencyLimit
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.json.JsonMapper
@@ -29,8 +32,14 @@ class RevenueIngestWriter(
     private val firstSaleNotificationPayloadFactory: FirstSaleNotificationPayloadFactory,
     private val jsonMapper: JsonMapper,
     private val clock: Clock,
+    private val applicationEventPublisher: ApplicationEventPublisher,
 ) {
 
+    /**
+     * 동시에 실행하는 적재 트랜잭션 수를 DB 연결 풀보다 작게 제한해, 알림 출력 같은 배경 작업이 쓸 연결을 남긴다.
+     * 한도를 넘으면 기다린다. 제한은 트랜잭션 바깥에서 걸리므로 기다리는 동안 DB 연결을 쥐지 않는다(RevenueIngestWriterTest).
+     */
+    @ConcurrencyLimit(limitString = "\${revenue.ingest.max-concurrent-writes}")
     @Transactional
     fun store(records: List<RevenueRecord>, receivedAt: OffsetDateTime): StoreResult {
         val outcomes = mutableListOf<RecordOutcome>()
@@ -59,7 +68,12 @@ class RevenueIngestWriter(
         )
 
         val created = approvalCandidates.filter { it.key in approvalIds }
-        return StoreResult(outcomes, createNotifications(created, approvalIds))
+        val notificationIds = createNotifications(created, approvalIds)
+        if (notificationIds.isNotEmpty()) {
+            // 리스너는 커밋된 뒤에만 받으므로, 롤백되거나 재시도로 버려진 시도의 알림은 출력되지 않는다.
+            applicationEventPublisher.publishEvent(FirstSaleNotificationsEnqueuedEvent(notificationIds))
+        }
+        return StoreResult(outcomes, notificationIds.size)
     }
 
     /** 같은 요청 안에서 키가 겹치면 배열 순서상 첫 레코드만 저장 후보로 남긴다. */
@@ -102,16 +116,17 @@ class RevenueIngestWriter(
      * 같은 키의 클레임이 있는 후보를 거른 뒤 사업장·영업일마다 배열 순서상 첫 건을 고르는 일은
      * 리포지토리 SQL이 한다(docs/02 S-03, S-12).
      */
-    private fun createNotifications(created: List<RevenueRecord>, approvalIds: Map<RecordKey, Long>): Int {
+    private fun createNotifications(created: List<RevenueRecord>, approvalIds: Map<RecordKey, Long>): List<Long> {
         val today = LocalDate.now(clock)
         val candidates = created.filter { it.amount > 0 && it.businessDate == today && it.detail.firstSaleEligible }
-        if (candidates.isEmpty()) return 0
+        if (candidates.isEmpty()) return emptyList()
         val payloads = firstSaleNotificationPayloadFactory.create(candidates)
         val rows = candidates.map {
             NotificationRow(
                 businessId = it.businessId,
                 businessDate = it.businessDate,
                 revenueId = approvalIds.getValue(it.key),
+                key = it.key,
                 requestIndex = it.index,
                 payloadJson = jsonMapper.writeValueAsString(payloads.getValue(it)),
             )
