@@ -10,7 +10,7 @@ import jakarta.persistence.Table
  */
 @Entity
 @Table(name = "business")
-class Business(
+class BusinessEntity(
     @Id
     @Column(name = "id")
     val id: Long,
