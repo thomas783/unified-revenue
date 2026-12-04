@@ -34,8 +34,12 @@ class FirstSaleNotificationPrinter(
         .publishPercentileHistogram()
         .register(meterRegistry)
 
-    /** 출력했으면 true, 이미 출력되었거나 다른 트랜잭션이 잡고 있으면 false다. */
-    @Transactional
+    /**
+     * 출력했으면 true, 이미 출력되었거나 다른 트랜잭션이 잡고 있으면 false다.
+     * 출력 기록을 먼저 하므로, 출력이 어떤 예외로 실패하든 롤백해야 기록만 남고 알림이 빠지는 일이 없다.
+     * Spring은 기본으로 checked 예외에서는 커밋하고, Kotlin은 checked 예외를 선언 없이 던질 수 있으므로 모든 예외를 롤백 대상으로 둔다.
+     */
+    @Transactional(rollbackFor = [Exception::class])
     fun printIfPending(id: Long): Boolean {
         val notification = firstSaleNotificationRepository.findPendingForUpdate(id) ?: return false
         val payload = jsonMapper.readValue<FirstSaleNotificationPayload>(notification.payload)

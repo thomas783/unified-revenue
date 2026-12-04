@@ -184,7 +184,7 @@ V4 전에는 `revenue`의 유일 키가 `uk_revenue_source_txn` UNIQUE (`source`
    - 승인과 같은 키의 취소가 다른 인스턴스에서 동시에 커밋되면, 승인 쪽에서 취소 행이 보이지 않아 알림이 나갈 수 있습니다. 이 경우는 "알린 뒤 취소된 경우"와 같게 다루고 다시 알리지 않습니다(S-12).
 2. 알림 디스패처(D-02)
    - 적재 트랜잭션이 커밋되면 커밋 리스너가 그 트랜잭션이 만든 행의 id로 출력을 시도합니다. 리스너가 놓친 행은 5초 주기 조회(`WHERE printed_at IS NULL AND id > :afterId ORDER BY id LIMIT :n`)가 찾습니다. 한 주기 안에서는 앞 묶음의 마지막 id 다음부터 찾으므로, 출력에 실패해 남은 행을 같은 주기에 다시 가져오지 않습니다.
-   - 행마다 `SELECT … WHERE id = :id AND printed_at IS NULL FOR NO KEY UPDATE SKIP LOCKED`로 잠그고(JPA `PESSIMISTIC_WRITE`와 잠금 대기시간 -2를 Hibernate가 이렇게 바꿉니다. `FOR UPDATE`와 달리 외래 키 검사가 거는 `KEY SHARE` 잠금과 부딪히지 않습니다), 같은 트랜잭션에서 `printed_at = clock_timestamp()`를 채운 뒤 출력하고 커밋합니다. 기록을 출력보다 먼저 하므로, 기록이 실패하면 출력하지 않습니다. 리스너, 주기 조회, 다른 인스턴스가 같은 행을 잡아도 하나만 출력합니다.
+   - 행마다 `SELECT … WHERE id = :id AND printed_at IS NULL FOR NO KEY UPDATE SKIP LOCKED`로 잠그고(JPA `PESSIMISTIC_WRITE`와 잠금 대기시간 -2를 Hibernate가 이렇게 바꿉니다. `FOR UPDATE`와 달리 외래 키 검사가 거는 `KEY SHARE` 잠금과 부딪히지 않습니다), 같은 트랜잭션에서 `printed_at = clock_timestamp()`를 채운 뒤 출력하고 커밋합니다. 기록을 출력보다 먼저 하므로, 기록이 실패하면 출력하지 않습니다. 출력이 실패하면 예외 종류와 상관없이 기록도 롤백합니다. 리스너, 주기 조회, 다른 인스턴스가 같은 행을 잡아도 하나만 출력합니다.
    - 출력한 뒤 커밋이 실패하거나 커밋하기 전에 프로세스가 멈추면 행 잠금이 풀리고 `printed_at`은 NULL로 남아, 다른 인스턴스가 다시 출력합니다. 이 구간에서만 중복 출력이 생길 수 있습니다(D-02).
 3. 입금예정일 보강 스케줄러(D-01)
    - 1초마다 돌고, 묶음(기본 1,000행) 하나가 트랜잭션 하나입니다. 계산 결과는 엔티티에 기록하고, 커밋할 때 행마다 기본키로 갱신하는 UPDATE를 JDBC 배치로 보냅니다. 스케줄러 스레드는 둘이라 알림 출력의 주기 조회와 서로 기다리지 않습니다.

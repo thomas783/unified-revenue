@@ -104,7 +104,7 @@ API 응답과 알림 대기 행 `payload`의 JSON 키는 요청 형식(과제 �
 
 적재 트랜잭션의 동시 실행 상한(`revenue.ingest.max-concurrent-writes`)은 DB 연결 풀(`spring.datasource.hikari.maximum-pool-size`)보다 작게 둡니다. 남은 연결은 배경 작업(알림 출력, 입금예정일 보강)이 함께 씁니다. 배경 작업을 추가해도 전용 연결 풀을 만들지 않고, 연결을 오래 쥐지 않도록 한 번에 처리하는 양을 제한합니다([D-02](docs/DESIGN_DECISIONS.md)).
 
-첫 매출 알림의 아웃박스 행은 적재 트랜잭션 안에서 만듭니다. `RevenueIngestWriter`가 새로 저장한 승인을 `ApprovalsStoredEvent`로 발행하면, `FirstSaleNotificationEnqueuer`가 같은 트랜잭션에서 동기로 받아 행을 넣습니다. 이 리스너는 `@Transactional(propagation = MANDATORY)`이므로 트랜잭션 밖에서 불리면 실패합니다. 알림은 커밋된 뒤에만 출력합니다(`@TransactionalEventListener(AFTER_COMMIT)`와 5초 주기 조회). 출력은 행 하나에 트랜잭션 하나이고, 행을 잠근 트랜잭션 안에서 출력 시각을 먼저 기록한 뒤 출력합니다. 출력한 뒤에 DB 작업이 실패하면 롤백되어 같은 알림을 다시 출력하기 때문입니다. 첫 매출 판정은 적재 트랜잭션의 유일 제약이 하고, 출력하는 쪽은 다시 판정하지 않습니다([D-02](docs/DESIGN_DECISIONS.md)).
+첫 매출 알림의 아웃박스 행은 적재 트랜잭션 안에서 만듭니다. `RevenueIngestWriter`가 새로 저장한 승인을 `ApprovalsStoredEvent`로 발행하면, `FirstSaleNotificationEnqueuer`가 같은 트랜잭션에서 동기로 받아 행을 넣습니다. 이 리스너는 `@Transactional(propagation = MANDATORY)`이므로 트랜잭션 밖에서 불리면 실패합니다. 알림은 커밋된 뒤에만 출력합니다(`@TransactionalEventListener(AFTER_COMMIT)`와 5초 주기 조회). 출력은 행 하나에 트랜잭션 하나이고, 행을 잠근 트랜잭션 안에서 출력 시각을 먼저 기록한 뒤 출력합니다. 출력한 뒤에 DB 작업이 실패하면 롤백되어 같은 알림을 다시 출력하기 때문입니다. 그 대신 출력이 어떤 예외로 실패하든 롤백되게 `rollbackFor = [Exception::class]`를 둡니다. Spring은 기본으로 checked 예외에서 커밋하므로, 그대로 두면 기록만 남고 알림이 빠집니다. 첫 매출 판정은 적재 트랜잭션의 유일 제약이 하고, 출력하는 쪽은 다시 판정하지 않습니다([D-02](docs/DESIGN_DECISIONS.md)).
 
 ## 5. 로깅
 

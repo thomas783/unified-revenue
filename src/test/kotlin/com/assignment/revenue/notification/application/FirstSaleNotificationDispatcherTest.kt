@@ -23,6 +23,7 @@ import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.queryForList
 import org.springframework.jdbc.core.queryForObject
+import java.io.IOException
 import java.time.Clock
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -229,6 +230,23 @@ class FirstSaleNotificationDispatcherTest(
                 printedWhileFailing shouldBe 0
                 recordingNotificationOutput.messages() shouldHaveSize 1
                 printedAt(1007).shouldNotBeNull()
+            }
+        }
+
+        `when`("출력이 checked 예외(IOException)를 던지면") {
+            reset()
+            insertPendingWithoutEvent(1008)
+            // Spring은 기본으로 checked 예외에서는 롤백하지 않는다. 출력 기록을 먼저 하므로, 롤백되지 않으면 출력 없이 기록만 남는다.
+            recordingNotificationOutput.failure = IOException("injected output failure")
+            firstSaleNotificationDispatcher.dispatchPending()
+            val unprintedAfterFailure = printedAt(1008) == null
+            recordingNotificationOutput.failure = null
+            firstSaleNotificationDispatcher.dispatchPending()
+
+            then("출력 기록도 롤백해 누락 없이 다음 주기 조회에서 출력한다") {
+                unprintedAfterFailure shouldBe true
+                recordingNotificationOutput.messages() shouldHaveSize 1
+                printedAt(1008).shouldNotBeNull()
             }
         }
 
