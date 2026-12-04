@@ -3,7 +3,6 @@ package com.assignment.revenue.revenue.persistence
 import com.assignment.revenue.revenue.domain.RecordKey
 import com.assignment.revenue.revenue.domain.RecordStatus
 import com.assignment.revenue.revenue.domain.RevenueRowKey
-import com.assignment.revenue.revenue.persistence.dto.NotificationRow
 import com.assignment.revenue.support.TestcontainersConfiguration
 import com.assignment.revenue.support.revenueRecord
 import io.kotest.core.extensions.ApplyExtension
@@ -16,7 +15,6 @@ import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.ObjectNode
-import java.time.LocalDate
 import java.time.OffsetDateTime
 
 @SpringBootTest
@@ -44,7 +42,6 @@ class RevenueIngestRepositoryTest(
             then("빈 VALUES로 SQL 오류를 내지 않고 빈 결과를 돌려준다") {
                 revenueIngestRepository.insertRecords(emptyList(), receivedAt) shouldBe emptyMap()
                 revenueIngestRepository.findStoredRecords(emptyList()) shouldBe emptyMap()
-                revenueIngestRepository.insertNotifications(emptyList()) shouldBe emptyList()
             }
         }
 
@@ -101,65 +98,6 @@ class RevenueIngestRepositoryTest(
                 second shouldBe emptyMap()
                 jdbcTemplate.queryForList("SELECT status FROM revenue", String::class.java) shouldContainExactly listOf("CANCELED")
                 revenueIngestRepository.findStoredRecords(listOf(cancel)) shouldBe mapOf(canceled to true)
-            }
-        }
-
-        `when`("알림 대기 행을 넣으면") {
-            clearTransactionalTables()
-            val ids = revenueIngestRepository.insertRecords(
-                listOf(
-                    revenueRecord(sourceTxnId = "N1", businessId = 1001),
-                    revenueRecord(sourceTxnId = "N2", businessId = 1002),
-                    revenueRecord(sourceTxnId = "N3", businessId = 1001),
-                ),
-                receivedAt,
-            )
-            revenueIngestRepository.insertRecords(
-                listOf(revenueRecord(sourceTxnId = "N2", businessId = 1002, status = RecordStatus.CANCELED)),
-                receivedAt,
-            )
-
-            fun key(sourceTxnId: String) = ids.keys.single { it.key.sourceTxnId == sourceTxnId }
-
-            fun row(sourceTxnId: String, businessId: Long) = key(sourceTxnId).let {
-                NotificationRow(businessId, LocalDate.parse("2026-11-27"), ids.getValue(it), it.key, 0, "{}")
-            }
-
-            val firstInsert = revenueIngestRepository.insertNotifications(listOf(row("N1", 1001), row("N2", 1002)))
-            val secondInsert = revenueIngestRepository.insertNotifications(listOf(row("N3", 1001)))
-
-            then("같은 키의 취소가 있는 승인과, 이미 행이 있는 사업장·영업일은 건너뛴다") {
-                firstInsert.size shouldBe 1
-                secondInsert shouldBe emptyList()
-                jdbcTemplate.queryForList("SELECT revenue_id FROM first_sale_notification", Long::class.java) shouldContainExactly
-                    listOf(ids.getValue(key("N1")))
-            }
-        }
-
-        `when`("같은 사업장·영업일 후보 가운데 배열 순서상 첫 승인에 같은 키의 취소가 있으면") {
-            clearTransactionalTables()
-            val ids = revenueIngestRepository.insertRecords(
-                listOf("M1", "M2", "M3").map { revenueRecord(sourceTxnId = it, businessId = 1001) },
-                receivedAt,
-            )
-            revenueIngestRepository.insertRecords(
-                listOf(revenueRecord(sourceTxnId = "M1", businessId = 1001, status = RecordStatus.CANCELED)),
-                receivedAt,
-            )
-
-            fun key(sourceTxnId: String) = ids.keys.single { it.key.sourceTxnId == sourceTxnId }
-
-            fun row(sourceTxnId: String, requestIndex: Int) = key(sourceTxnId).let {
-                NotificationRow(1001, LocalDate.parse("2026-11-27"), ids.getValue(it), it.key, requestIndex, "{}")
-            }
-
-            // 넘기는 순서와 상관없이 순번으로 고르는지 보려고 섞어서 넘긴다.
-            val inserted = revenueIngestRepository.insertNotifications(listOf(row("M3", 2), row("M1", 0), row("M2", 1)))
-
-            then("취소가 있는 승인을 거른 뒤 남은 후보 가운데 순번이 가장 작은 승인 하나만 넣는다") {
-                inserted.size shouldBe 1
-                jdbcTemplate.queryForList("SELECT revenue_id FROM first_sale_notification", Long::class.java) shouldContainExactly
-                    listOf(ids.getValue(key("M2")))
             }
         }
     }

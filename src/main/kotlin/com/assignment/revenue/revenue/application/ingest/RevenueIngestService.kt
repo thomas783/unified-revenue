@@ -5,7 +5,6 @@ import com.assignment.revenue.common.MetricTags
 import com.assignment.revenue.revenue.application.ingest.dto.IngestResult
 import com.assignment.revenue.revenue.application.ingest.dto.ParseResult
 import com.assignment.revenue.revenue.application.ingest.dto.RecordOutcome
-import com.assignment.revenue.revenue.application.ingest.dto.StoreResult
 import com.assignment.revenue.revenue.domain.RevenueRecord
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
@@ -42,12 +41,12 @@ class RevenueIngestService(
         }
         val stored = storeWithRetry(parsed.filterIsInstance<ParseResult.Valid>().map { it.record }, receivedAt)
 
-        val outcomes = (invalid + stored.outcomes).sortedBy { it.index }
-        recordMetrics(outcomes, stored.notificationsCreated)
+        val outcomes = (invalid + stored).sortedBy { it.index }
+        recordMetrics(outcomes)
         return outcomes
     }
 
-    private fun storeWithRetry(records: List<RevenueRecord>, receivedAt: OffsetDateTime): StoreResult {
+    private fun storeWithRetry(records: List<RevenueRecord>, receivedAt: OffsetDateTime): List<RecordOutcome> {
         var lastFailure: PessimisticLockingFailureException? = null
         repeat(MAX_ATTEMPTS) { attempt ->
             try {
@@ -62,7 +61,7 @@ class RevenueIngestService(
         throw IngestRetryExhaustedException(checkNotNull(lastFailure))
     }
 
-    private fun recordMetrics(outcomes: List<RecordOutcome>, notificationsCreated: Int) {
+    private fun recordMetrics(outcomes: List<RecordOutcome>) {
         outcomes
             .groupingBy { (it.revenueType?.name ?: MetricTags.UNKNOWN) to it.result }
             .eachCount()
@@ -73,7 +72,6 @@ class RevenueIngestService(
                     MetricTags.RESULT, key.second.name.lowercase(),
                 ).increment(count.toDouble())
             }
-        meterRegistry.counter(MetricNames.NOTIFICATIONS_ENQUEUED).increment(notificationsCreated.toDouble())
     }
 
     companion object {
