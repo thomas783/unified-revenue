@@ -29,29 +29,24 @@ class FirstSaleNotificationDispatcher(
 
     @Scheduled(fixedDelayString = "\${notification.dispatcher.poll-interval}")
     fun dispatchPending() {
-        var printed = 0
-        for (round in 1..MAX_POLL_ROUNDS) {
-            val ids = firstSaleNotificationRepository.findPendingIds(Limit.of(POLL_BATCH_SIZE))
-            printed += dispatch(ids)
-            if (ids.size < POLL_BATCH_SIZE) break
-        }
+        // 가득 찬 묶음을 출력했으면 다음 묶음을 조회한다. 출력한 행은 대기 조회에서 빠지므로 같은 행을 다시 가져오지 않는다.
+        val printed = generateSequence(::findPendingIds) { previous ->
+            if (previous.size < POLL_BATCH_SIZE) null else findPendingIds()
+        }.take(MAX_POLL_ROUNDS).sumOf(::dispatch)
         // 커밋 직후 출력이 놓친 행을 주기 조회가 출력했다는 신호다. 평소에는 0건이라 남지 않는다.
         if (printed > 0) log.info("Printed pending first-sale notifications by polling: count={}", printed)
     }
 
+    private fun findPendingIds(): List<Long> = firstSaleNotificationRepository.findPendingIds(Limit.of(POLL_BATCH_SIZE))
+
     /** 출력한 행 수를 돌려준다. 다른 스레드가 이미 잡았거나 출력한 행은 세지 않는다. */
-    private fun dispatch(ids: List<Long>): Int {
-        var printed = 0
-        for (id in ids) {
-            try {
-                if (firstSaleNotificationPrinter.printIfPending(id)) printed++
-            } catch (e: Exception) {
-                // 출력 기록이 남지 않았으므로 다음 주기 조회가 다시 시도한다.
-                log.warn("Failed to print first-sale notification: id={}", id, e)
-            }
-        }
-        return printed
-    }
+    private fun dispatch(ids: List<Long>): Int = ids.count(::printIfPending)
+
+    /** 출력했으면 true다. 실패하면 출력 기록이 남지 않았으므로 다음 주기 조회가 다시 시도한다. */
+    private fun printIfPending(id: Long): Boolean =
+        runCatching { firstSaleNotificationPrinter.printIfPending(id) }
+            .onFailure { log.warn("Failed to print first-sale notification: id={}", id, it) }
+            .getOrDefault(false)
 
     companion object {
         private const val POLL_BATCH_SIZE = 500

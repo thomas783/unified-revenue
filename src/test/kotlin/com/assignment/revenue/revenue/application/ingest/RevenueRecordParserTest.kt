@@ -66,7 +66,7 @@ class RevenueRecordParserTest : DescribeSpec({
             record.transactedAt shouldBe OffsetDateTime.parse("2026-11-27T09:14:05+09:00")
             record.businessDate shouldBe LocalDate.parse("2026-11-27")
             record.payload.has("card_number").shouldBeFalse()
-            record.payload.get("authorization_number").stringValue() shouldBe "30012345"
+            record.payload["authorization_number"].stringValue() shouldBe "30012345"
         }
 
         it("샘플 14건은 모두 검증을 통과하고 revenue_type에 맞는 채널 상세를 만든다") {
@@ -78,7 +78,7 @@ class RevenueRecordParserTest : DescribeSpec({
             all.forEachIndexed { index, node ->
                 withClue("index $index") {
                     val record = parser.parse(index, node).shouldBeInstanceOf<ParseResult.Valid>().record
-                    record.revenueType.name shouldBe node.get("revenue_type").stringValue()
+                    record.revenueType.name shouldBe node["revenue_type"].stringValue()
                 }
             }
         }
@@ -110,7 +110,7 @@ class RevenueRecordParserTest : DescribeSpec({
 
             val record = parser.parse(0, node).shouldBeInstanceOf<ParseResult.Valid>().record
             record.detail shouldBe ChannelDetail.Card
-            record.payload.get("product_type").intValue() shouldBe 1
+            record.payload["product_type"].intValue() shouldBe 1
         }
 
         it("카드가 아닌 레코드에 섞여 온 card_number도 원문에서 뺀다") {
@@ -195,8 +195,37 @@ class RevenueRecordParserTest : DescribeSpec({
             parser.parse(0, node).shouldBeInstanceOf<ParseResult.Invalid>().reason shouldContain "amount"
         }
 
-        it("JSON 객체가 아닌 원소는 INVALID다") {
-            parser.parse(0, mapper.readTree("\"text\"")).shouldBeInstanceOf<ParseResult.Invalid>()
+        it("JSON 객체가 아닌 원소는 식별자 없이 INVALID다") {
+            listOf("\"text\"", "[]", "1", "null").forEach { json ->
+                withClue(json) {
+                    parser.parse(3, mapper.readTree(json)) shouldBe ParseResult.Invalid(3, null, null, "레코드는 JSON 객체여야 합니다.")
+                }
+            }
+        }
+
+        it("INVALID 응답의 source_txn_id는 없으면 null이고, source는 그대로 돌려준다") {
+            val invalid = parser.parse(0, cardRecord().apply { remove("source_txn_id") }).shouldBeInstanceOf<ParseResult.Invalid>()
+
+            invalid.source shouldBe "SHINHAN"
+            invalid.sourceTxnId shouldBe null
+        }
+
+        it("INVALID 응답의 source는 없거나 저장할 수 없으면 null이고, source_txn_id는 그대로 돌려준다") {
+            val sourceTxnId = cardRecord()["source_txn_id"].stringValue()
+            val missing = parser.parse(0, cardRecord().apply { remove("source") }).shouldBeInstanceOf<ParseResult.Invalid>()
+            val unstorable = parser.parse(0, cardRecord().put("source", "SHIN\u0000HAN")).shouldBeInstanceOf<ParseResult.Invalid>()
+
+            missing.source shouldBe null
+            missing.sourceTxnId shouldBe sourceTxnId
+            unstorable.reason shouldStartWith "source 값에"
+            unstorable.source shouldBe null
+            unstorable.sourceTxnId shouldBe sourceTxnId
+        }
+
+        it("형식 문제와 저장 제약 위반이 함께 있으면 형식 문제를 먼저 알린다(docs/API.md)") {
+            val node = cardRecord().put("source", "S".repeat(31)).apply { remove("amount") }
+
+            parser.parse(0, node).shouldBeInstanceOf<ParseResult.Invalid>().reason shouldBe "amount는 정수여야 합니다."
         }
     }
 })

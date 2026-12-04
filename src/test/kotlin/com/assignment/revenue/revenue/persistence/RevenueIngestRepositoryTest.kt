@@ -13,6 +13,8 @@ import io.kotest.matchers.shouldBe
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.queryForList
+import org.springframework.jdbc.core.queryForObject
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.ObjectNode
 import java.time.OffsetDateTime
@@ -32,7 +34,7 @@ class RevenueIngestRepositoryTest(
         jdbcTemplate.execute("TRUNCATE first_sale_notification, revenue")
     }
 
-    fun count(table: String): Long = checkNotNull(jdbcTemplate.queryForObject("SELECT count(*) FROM $table", Long::class.java))
+    fun count(table: String): Long = checkNotNull(jdbcTemplate.queryForObject<Long>("SELECT count(*) FROM $table"))
 
     given("매출 테이블이 비어 있을 때") {
 
@@ -96,7 +98,7 @@ class RevenueIngestRepositoryTest(
                 val canceled = RevenueRowKey(RecordKey("SHINHAN", "C1"), RecordStatus.CANCELED)
                 first.keys shouldBe setOf(canceled)
                 second shouldBe emptyMap()
-                jdbcTemplate.queryForList("SELECT status FROM revenue", String::class.java) shouldContainExactly listOf("CANCELED")
+                jdbcTemplate.queryForList<String>("SELECT status FROM revenue") shouldContainExactly listOf("CANCELED")
                 revenueIngestRepository.findStoredRecords(listOf(cancel)) shouldBe mapOf(canceled to true)
             }
         }

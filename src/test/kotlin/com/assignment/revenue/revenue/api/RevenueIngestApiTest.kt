@@ -2,12 +2,14 @@ package com.assignment.revenue.revenue.api
 
 import com.assignment.revenue.support.FixedClockConfiguration
 import com.assignment.revenue.support.TestcontainersConfiguration
+import com.assignment.revenue.support.runConcurrently
 import io.kotest.core.extensions.ApplyExtension
 import io.kotest.core.spec.style.BehaviorSpec
 import io.kotest.extensions.spring.SpringExtension
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldContainOnly
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.micrometer.core.instrument.MeterRegistry
@@ -15,15 +17,14 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.queryForList
+import org.springframework.jdbc.core.queryForObject
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
-import java.util.concurrent.Callable
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(TestcontainersConfiguration::class, FixedClockConfiguration::class)
@@ -73,16 +74,16 @@ class RevenueIngestApiTest(
 
     fun array(vararg records: String) = records.joinToString(prefix = "[", postfix = "]", separator = ",")
 
-    fun summary(response: HttpResponse<String>): JsonNode = mapper.readTree(response.body()).get("summary")
+    fun summary(response: HttpResponse<String>): JsonNode = mapper.readTree(response.body())["summary"]
 
     fun results(response: HttpResponse<String>): List<String> =
-        mapper.readTree(response.body()).get("results").values().map { it.get("result").stringValue() }
+        mapper.readTree(response.body())["results"].values().map { it["result"].stringValue() }
 
-    fun count(table: String): Long = checkNotNull(jdbcTemplate.queryForObject("SELECT count(*) FROM $table", Long::class.java))
+    fun count(table: String): Long = checkNotNull(jdbcTemplate.queryForObject<Long>("SELECT count(*) FROM $table"))
 
     /** revenue에서 승인(APPROVED)이나 취소(CANCELED) 행만 센다. */
     fun countRows(status: String): Long =
-        checkNotNull(jdbcTemplate.queryForObject("SELECT count(*) FROM revenue WHERE status = ?", Long::class.java, status))
+        checkNotNull(jdbcTemplate.queryForObject<Long>("SELECT count(*) FROM revenue WHERE status = ?", status))
 
     fun counter(name: String, vararg tags: String): Double = meterRegistry.find(name).tags(*tags).counter()?.count() ?: 0.0
 
@@ -90,9 +91,8 @@ class RevenueIngestApiTest(
         jdbcTemplate.execute("TRUNCATE first_sale_notification, revenue")
     }
 
-    fun notifiedSourceTxnIds(): List<String> = jdbcTemplate.queryForList(
+    fun notifiedSourceTxnIds(): List<String> = jdbcTemplate.queryForList<String>(
         "SELECT r.source_txn_id FROM first_sale_notification n JOIN revenue r ON r.id = n.revenue_id ORDER BY n.id",
-        String::class.java,
     ).filterNotNull()
 
     // table에 대한 INSERT 문이 처음 failures번은 데드락 오류(40P01)를 내게 해 잠금 충돌을 흉내 낸다.
@@ -131,18 +131,17 @@ class RevenueIngestApiTest(
 
             then("승인 10건과 취소 3건이 저장되고, 배열 안에서 반복된 50001은 중복으로 응답한다") {
                 response.statusCode() shouldBe 200
-                summary(response).get("created").intValue() shouldBe 13
-                summary(response).get("duplicate").intValue() shouldBe 1
-                summary(response).get("conflict").intValue() shouldBe 0
-                summary(response).get("invalid").intValue() shouldBe 0
+                summary(response)["created"].intValue() shouldBe 13
+                summary(response)["duplicate"].intValue() shouldBe 1
+                summary(response)["conflict"].intValue() shouldBe 0
+                summary(response)["invalid"].intValue() shouldBe 0
                 countRows("APPROVED") shouldBe 10L
                 countRows("CANCELED") shouldBe 3L
             }
 
             then("card_number는 원문에도 저장하지 않는다") {
-                val payload = jdbcTemplate.queryForObject(
+                val payload = jdbcTemplate.queryForObject<String>(
                     "SELECT raw_payload::text FROM revenue WHERE source = 'SHINHAN' AND source_txn_id = '50001'",
-                    String::class.java,
                 )
                 mapper.readTree(payload).has("card_number") shouldBe false
             }
@@ -160,7 +159,7 @@ class RevenueIngestApiTest(
                 mapper.readTree(rows[0]["payload"] as String) shouldBe mapper.readTree(
                     """{"business_name": "맛집식당", "transacted_time": "09:14", "channel_name": "신한카드", "amount": 15000}""",
                 )
-                mapper.readTree(rows[1]["payload"] as String).get("channel_name").stringValue() shouldBe "배달의민족"
+                mapper.readTree(rows[1]["payload"] as String)["channel_name"].stringValue() shouldBe "배달의민족"
             }
 
             then("채널(revenue_type)과 결과별 적재 건수와 알림 대기 행 생성 건수를 지표로 남긴다") {
@@ -178,7 +177,7 @@ class RevenueIngestApiTest(
             val response = post(sampleRecords())
 
             then("모두 중복으로 응답하고 새로 저장되거나 알림 대기 행이 늘지 않는다") {
-                summary(response).get("duplicate").intValue() shouldBe 14
+                summary(response)["duplicate"].intValue() shouldBe 14
                 countRows("APPROVED") shouldBe 10L
                 countRows("CANCELED") shouldBe 3L
                 count("first_sale_notification") shouldBe 3L
@@ -192,7 +191,7 @@ class RevenueIngestApiTest(
 
             then("충돌로 응답하고 저장된 행은 바꾸지 않는다") {
                 results(response) shouldContainExactly listOf("CONFLICT")
-                jdbcTemplate.queryForObject("SELECT amount FROM revenue WHERE source_txn_id = '70001'", Long::class.java) shouldBe 10000L
+                jdbcTemplate.queryForObject<Long>("SELECT amount FROM revenue WHERE source_txn_id = '70001'") shouldBe 10000L
             }
         }
 
@@ -203,9 +202,9 @@ class RevenueIngestApiTest(
             then("그 레코드만 INVALID로 응답하고 나머지는 저장한다") {
                 response.statusCode() shouldBe 200
                 results(response) shouldContainExactly listOf("CREATED", "INVALID")
-                mapper.readTree(response.body()).get("results")[1].get("reason").stringValue() shouldContain "status"
+                mapper.readTree(response.body())["results"][1]["reason"].stringValue() shouldContain "status"
                 // 응답 키는 전역 이름 규칙(SNAKE_CASE)으로 요청 형식과 같게 나온다.
-                mapper.readTree(response.body()).get("results")[1].get("source_txn_id").stringValue() shouldBe "70003"
+                mapper.readTree(response.body())["results"][1]["source_txn_id"].stringValue() shouldBe "70003"
                 countRows("APPROVED") shouldBe 1L
             }
         }
@@ -247,18 +246,17 @@ class RevenueIngestApiTest(
             then("그 레코드들만 INVALID로 응답하고 정상 레코드는 원문 그대로 저장한다") {
                 response.statusCode() shouldBe 200
                 results(response) shouldContainExactly listOf("CREATED") + List(9) { "INVALID" } + List(3) { "CREATED" }
-                val reasons = mapper.readTree(response.body()).get("results").values().map { it.get("reason")?.stringValue() }
-                reasons[1]!! shouldContain "source"
-                reasons[2]!! shouldContain "source_txn_id"
-                reasons[3]!! shouldContain "memo"
-                reasons[8]!! shouldContain "business_date"
-                reasons[9]!! shouldContain "transacted_at"
+                val reasons = mapper.readTree(response.body())["results"].values().map { it["reason"]?.stringValue() }
+                reasons[1].shouldNotBeNull() shouldContain "source"
+                reasons[2].shouldNotBeNull() shouldContain "source_txn_id"
+                reasons[3].shouldNotBeNull() shouldContain "memo"
+                reasons[8].shouldNotBeNull() shouldContain "business_date"
+                reasons[9].shouldNotBeNull() shouldContain "transacted_at"
                 // 저장하지 않는 card_number에 든 문자는 문제 삼지 않는다.
-                jdbcTemplate.queryForList("SELECT source_txn_id FROM revenue", String::class.java) shouldContainExactlyInAnyOrder
+                jdbcTemplate.queryForList<String>("SELECT source_txn_id FROM revenue") shouldContainExactlyInAnyOrder
                     listOf("OK-1", "OK-CARD-NUMBER-NUL", "OK-SOURCE-30-EMOJI", "OK-TXN-" + "X".repeat(93))
-                jdbcTemplate.queryForObject(
+                jdbcTemplate.queryForObject<String>(
                     "SELECT source FROM revenue WHERE source_txn_id = 'OK-SOURCE-30-EMOJI'",
-                    String::class.java,
                 ) shouldBe "😀".repeat(30)
             }
         }
@@ -281,8 +279,8 @@ class RevenueIngestApiTest(
             post(array(record(2002, "SHINHAN", "70005")))
 
             then("상호명 자리에 대체 문구를 넣는다") {
-                val payload = jdbcTemplate.queryForObject("SELECT payload::text FROM first_sale_notification", String::class.java)
-                mapper.readTree(payload).get("business_name").stringValue() shouldBe "사업장 2002"
+                val payload = jdbcTemplate.queryForObject<String>("SELECT payload::text FROM first_sale_notification")
+                mapper.readTree(payload)["business_name"].stringValue() shouldBe "사업장 2002"
             }
         }
 
@@ -350,7 +348,7 @@ class RevenueIngestApiTest(
 
             then("배열 순서상 첫 레코드를 저장하고 둘째는 충돌로 응답한다") {
                 results(response) shouldContainExactly listOf("CREATED", "CONFLICT")
-                jdbcTemplate.queryForObject("SELECT amount FROM revenue WHERE source_txn_id = '80001'", Long::class.java) shouldBe 10000L
+                jdbcTemplate.queryForObject<Long>("SELECT amount FROM revenue WHERE source_txn_id = '80001'") shouldBe 10000L
             }
         }
 
@@ -397,7 +395,7 @@ class RevenueIngestApiTest(
             val again = post(array(record(1001, "SHINHAN", "80003", status = "CANCELED")))
             val changed = post(array(record(1001, "SHINHAN", "80003", status = "CANCELED", amount = 99999)))
 
-            then("다시 보낸 취소는 중복, 내용이 다른 취소는 충돌로 응답하고 클레임은 하나만 남는다") {
+            then("다시 보낸 취소는 중복, 내용이 다른 취소는 충돌로 응답하고 취소 행은 하나만 남는다") {
                 results(again) shouldContainExactly listOf("DUPLICATE")
                 results(changed) shouldContainExactly listOf("CONFLICT")
                 countRows("CANCELED") shouldBe 1L
@@ -412,9 +410,8 @@ class RevenueIngestApiTest(
             then("승인은 저장하지만 대기 행을 더 만들지 않는다") {
                 results(response) shouldContainExactly listOf("CREATED")
                 countRows("APPROVED") shouldBe 2L
-                jdbcTemplate.queryForList(
+                jdbcTemplate.queryForList<String>(
                     "SELECT r.source_txn_id FROM first_sale_notification n JOIN revenue r ON r.id = n.revenue_id",
-                    String::class.java,
                 ) shouldContainExactly listOf("80004")
             }
         }
@@ -449,7 +446,7 @@ class RevenueIngestApiTest(
 
             then("세 번 시도한 뒤 503으로 응답하고 아무것도 저장하지 않는다") {
                 response.statusCode() shouldBe 503
-                mapper.readTree(response.body()).get("detail").stringValue() shouldContain "같은 요청을 다시 보내 주세요"
+                mapper.readTree(response.body())["detail"].stringValue() shouldContain "같은 요청을 다시 보내 주세요"
                 countRows("APPROVED") shouldBe 0L
                 count("first_sale_notification") shouldBe 0L
                 counter("revenue.ingest.retries") shouldBe retriesBefore + 3.0
@@ -484,26 +481,20 @@ class RevenueIngestApiTest(
             jdbcTemplate.execute("CREATE TRIGGER test_slow_insert BEFORE INSERT ON revenue FOR EACH ROW EXECUTE FUNCTION test_slow_insert()")
             val records = (1..200).map { record(3000L + it % 10, "SHINHAN", "C$it") }
             val retriesBefore = counter("revenue.ingest.retries")
-            val threads = 8
-            val start = CountDownLatch(1)
-            val executor = Executors.newFixedThreadPool(threads)
             val responses = try {
-                val futures = (0 until threads).map { thread ->
+                runConcurrently(threads = 8) { thread ->
                     val ordered = if (thread % 2 == 0) records else records.reversed()
                     val rotated = ordered.drop(thread * 25) + ordered.take(thread * 25)
-                    executor.submit(Callable { start.await(); post(array(*rotated.toTypedArray())) })
+                    post(array(*rotated.toTypedArray()))
                 }
-                start.countDown()
-                futures.map { it.get() }
             } finally {
-                executor.shutdown()
                 jdbcTemplate.execute("DROP TRIGGER IF EXISTS test_slow_insert ON revenue")
                 jdbcTemplate.execute("DROP FUNCTION IF EXISTS test_slow_insert()")
             }
 
             then("모든 요청이 성공하고 각 레코드와 사업장·영업일별 알림 대기 행이 한 번씩만 생긴다") {
                 responses.map { it.statusCode() }.toSet() shouldContainOnly setOf(200)
-                responses.sumOf { summary(it).get("created").intValue() } shouldBe 200
+                responses.sumOf { summary(it)["created"].intValue() } shouldBe 200
                 countRows("APPROVED") shouldBe 200L
                 count("first_sale_notification") shouldBe 10L
             }

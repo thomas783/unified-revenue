@@ -45,6 +45,13 @@ class OnlineShoppingFieldsParserTest : DescribeSpec({
                 ChannelFieldsResult.Valid(ChannelDetail.OnlineShopping(null, shippingLine = false))
         }
 
+        it("source가 없거나 문자열이 아니면 배송비 라인으로 보지 않는다") {
+            parse("""{"product_type": "DELIVERY"}""") shouldBe
+                ChannelFieldsResult.Valid(ChannelDetail.OnlineShopping("DELIVERY", shippingLine = false))
+            parse("""{"source": 1, "product_type": "DELIVERY"}""") shouldBe
+                ChannelFieldsResult.Valid(ChannelDetail.OnlineShopping("DELIVERY", shippingLine = false))
+        }
+
         it("product_type이 문자열이 아니면 Invalid다") {
             parse("""{"source": "NAVER_SMARTSTORE", "product_type": 1}""") shouldBe
                 ChannelFieldsResult.Invalid("product_type은 문자열이어야 합니다.")

@@ -8,12 +8,14 @@ import io.kotest.extensions.spring.SpringExtension
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import org.springframework.beans.factory.getBeansOfType
 import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.ApplicationContext
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.queryForObject
 import org.springframework.scheduling.config.ScheduledTaskHolder
 import java.net.URI
 import java.net.http.HttpClient
@@ -51,8 +53,8 @@ class ApplicationSmokeTest(
         }
 
         `when`("DB 세션의 시간대를 조회하면") {
-            val timeZone = jdbcTemplate.queryForObject("SHOW TIMEZONE", String::class.java)
-            val offset = jdbcTemplate.queryForObject("SELECT to_char(now(), 'TZH:TZM')", String::class.java)
+            val timeZone = jdbcTemplate.queryForObject<String>("SHOW TIMEZONE")
+            val offset = jdbcTemplate.queryForObject<String>("SELECT to_char(now(), 'TZH:TZM')")
 
             then("Asia/Seoul이고 현재 시각이 +09:00으로 표시된다") {
                 timeZone shouldBe "Asia/Seoul"
@@ -61,7 +63,7 @@ class ApplicationSmokeTest(
         }
 
         `when`("등록된 주기 작업(@Scheduled)을 조회하면") {
-            val scheduledTasks = applicationContext.getBeansOfType(ScheduledTaskHolder::class.java).values.flatMap { it.scheduledTasks }
+            val scheduledTasks = applicationContext.getBeansOfType<ScheduledTaskHolder>().values.flatMap { it.scheduledTasks }
 
             then("테스트에서는 하나도 없다(scheduling.enabled=false)") {
                 scheduledTasks.shouldBeEmpty()

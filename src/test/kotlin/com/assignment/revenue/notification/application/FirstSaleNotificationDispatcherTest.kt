@@ -6,23 +6,24 @@ import com.assignment.revenue.support.RecordingNotificationOutput
 import com.assignment.revenue.support.RecordingNotificationOutputConfiguration
 import com.assignment.revenue.support.TestcontainersConfiguration
 import com.assignment.revenue.support.revenueRecord
+import com.assignment.revenue.support.runConcurrently
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.extensions.ApplyExtension
 import io.kotest.core.spec.style.BehaviorSpec
 import io.kotest.extensions.spring.SpringExtension
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.queryForList
+import org.springframework.jdbc.core.queryForObject
 import java.time.LocalDate
 import java.time.OffsetDateTime
-import java.util.concurrent.Callable
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.seconds
 
 // 테스트에서는 주기 작업이 꺼져 있으므로(src/test/resources/config/application.yaml), 커밋 직후 출력과 주기 조회를 따로 시험한다.
@@ -45,23 +46,21 @@ class FirstSaleNotificationDispatcherTest(
         recordingNotificationOutput.clear()
     }
 
-    fun printedAt(businessId: Long): OffsetDateTime? = jdbcTemplate.queryForList(
+    fun printedAt(businessId: Long): OffsetDateTime? = jdbcTemplate.queryForList<OffsetDateTime>(
         "SELECT printed_at FROM first_sale_notification WHERE business_id = ?",
-        OffsetDateTime::class.java,
         businessId,
     ).firstOrNull()
 
     // 이벤트 없이 출력 대기 행만 만든다. 커밋 직후 프로세스가 멈춰 리스너가 실행되지 못한 상황과 같다.
     fun insertPendingWithoutEvent(businessId: Long): Long {
         val revenueId = checkNotNull(
-            jdbcTemplate.queryForObject(
+            jdbcTemplate.queryForObject<Long>(
                 """
                 INSERT INTO revenue (business_id, revenue_type, source, source_txn_id, status, amount,
                                      transacted_at, business_date, raw_payload, received_at)
                 VALUES (?, 'CARD', 'SHINHAN', ?, 'APPROVED', 15000, ?::timestamptz, ?::date, '{}'::jsonb, clock_timestamp())
                 RETURNING id
                 """.trimIndent(),
-                Long::class.java,
                 businessId,
                 "P$businessId",
                 "${today}T09:14:05+09:00",
@@ -69,13 +68,12 @@ class FirstSaleNotificationDispatcherTest(
             ),
         )
         return checkNotNull(
-            jdbcTemplate.queryForObject(
+            jdbcTemplate.queryForObject<Long>(
                 """
                 INSERT INTO first_sale_notification (business_id, business_date, revenue_id, payload)
                 VALUES (?, ?::date, ?, ?::jsonb)
                 RETURNING id
                 """.trimIndent(),
-                Long::class.java,
                 businessId,
                 today,
                 revenueId,
@@ -83,6 +81,33 @@ class FirstSaleNotificationDispatcherTest(
             ),
         )
     }
+
+    // 사업장마다 하나씩, 출력 대기 행 count개를 이벤트 없이 한 번에 만든다.
+    fun insertPendingRows(count: Int) {
+        jdbcTemplate.update(
+            """
+            WITH inserted AS (
+                INSERT INTO revenue (business_id, revenue_type, source, source_txn_id, status, amount,
+                                     transacted_at, business_date, raw_payload, received_at)
+                SELECT 100000 + g, 'CARD', 'SHINHAN', 'BULK' || g, 'APPROVED', 15000,
+                       ?::timestamptz, ?::date, '{}'::jsonb, clock_timestamp()
+                FROM generate_series(1, ?) AS g
+                RETURNING id, business_id
+            )
+            INSERT INTO first_sale_notification (business_id, business_date, revenue_id, payload)
+            SELECT business_id, ?::date, id,
+                   '{"business_name": "대량", "transacted_time": "09:14", "channel_name": "신한카드", "amount": 15000}'::jsonb
+            FROM inserted
+            """.trimIndent(),
+            "${today}T09:14:05+09:00",
+            today,
+            count,
+            today,
+        )
+    }
+
+    fun unprintedCount(): Long =
+        checkNotNull(jdbcTemplate.queryForObject<Long>("SELECT count(*) FROM first_sale_notification WHERE printed_at IS NULL"))
 
     given("알림 대기 행이 생기면") {
 
@@ -124,21 +149,44 @@ class FirstSaleNotificationDispatcherTest(
             }
         }
 
+        `when`("출력할 행이 없을 때 주기 조회가 돌면") {
+            reset()
+            firstSaleNotificationDispatcher.dispatchPending()
+
+            then("아무것도 출력하지 않는다") {
+                recordingNotificationOutput.messages() shouldHaveSize 0
+            }
+        }
+
+        `when`("주기 조회 한 묶음(500행)보다 많은 행이 남아 있으면") {
+            reset()
+            insertPendingRows(501)
+            firstSaleNotificationDispatcher.dispatchPending()
+
+            then("가득 찬 묶음 다음 묶음까지 이어서 조회해 모두 출력한다") {
+                recordingNotificationOutput.messages() shouldHaveSize 501
+                unprintedCount() shouldBe 0L
+            }
+        }
+
+        `when`("문구 재료가 깨진 행이 함께 남아 있으면") {
+            reset()
+            val broken = insertPendingWithoutEvent(1004)
+            jdbcTemplate.update("UPDATE first_sale_notification SET payload = '{}'::jsonb WHERE id = ?", broken)
+            insertPendingWithoutEvent(1005)
+            firstSaleNotificationDispatcher.dispatchPending()
+
+            then("깨진 행은 출력 기록 없이 남겨 다음 주기에 다시 시도하게 하고, 나머지 행은 출력한다") {
+                recordingNotificationOutput.messages() shouldHaveSize 1
+                printedAt(1004).shouldBeNull()
+                printedAt(1005).shouldNotBeNull()
+            }
+        }
+
         `when`("여러 스레드가 같은 행을 동시에 출력하려 하면") {
             reset()
             val id = insertPendingWithoutEvent(1003)
-            val threads = 8
-            val start = CountDownLatch(1)
-            val executor = Executors.newFixedThreadPool(threads)
-            val results = try {
-                val futures = (1..threads).map {
-                    executor.submit(Callable { start.await(); firstSaleNotificationPrinter.printIfPending(id) })
-                }
-                start.countDown()
-                futures.map { it.get() }
-            } finally {
-                executor.shutdown()
-            }
+            val results = runConcurrently(threads = 8) { firstSaleNotificationPrinter.printIfPending(id) }
 
             then("행을 잠근 하나만 출력한다") {
                 results.count { it } shouldBe 1

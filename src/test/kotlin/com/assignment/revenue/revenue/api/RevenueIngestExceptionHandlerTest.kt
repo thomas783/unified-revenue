@@ -3,6 +3,7 @@ package com.assignment.revenue.revenue.api
 import com.assignment.revenue.revenue.application.ingest.IngestRetryExhaustedException
 import com.assignment.revenue.revenue.application.ingest.InvalidIngestRequestException
 import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import org.springframework.dao.PessimisticLockingFailureException
@@ -22,6 +23,6 @@ class RevenueIngestExceptionHandlerTest : DescribeSpec({
         val problem = handler.handleRetryExhausted(IngestRetryExhaustedException(PessimisticLockingFailureException("deadlock")))
 
         problem.status shouldBe 503
-        problem.detail!! shouldContain "같은 요청을 다시 보내 주세요"
+        problem.detail.shouldNotBeNull() shouldContain "같은 요청을 다시 보내 주세요"
     }
 })

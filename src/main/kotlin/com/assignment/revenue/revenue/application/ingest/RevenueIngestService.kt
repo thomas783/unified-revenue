@@ -35,7 +35,7 @@ class RevenueIngestService(
             throw InvalidIngestRequestException("한 요청에는 매출 레코드를 최대 ${MAX_RECORDS}건까지 보낼 수 있습니다.")
         }
         val receivedAt = OffsetDateTime.now(clock)
-        val parsed = (0 until body.size()).map { revenueRecordParser.parse(it, body.get(it)) }
+        val parsed = body.values().mapIndexed { index, node -> revenueRecordParser.parse(index, node) }
         val invalid = parsed.filterIsInstance<ParseResult.Invalid>().map {
             RecordOutcome(it.index, it.source, it.sourceTxnId, null, IngestResult.INVALID, it.reason)
         }
@@ -46,19 +46,17 @@ class RevenueIngestService(
         return outcomes
     }
 
-    private fun storeWithRetry(records: List<RevenueRecord>, receivedAt: OffsetDateTime): List<RecordOutcome> {
-        var lastFailure: PessimisticLockingFailureException? = null
-        repeat(MAX_ATTEMPTS) { attempt ->
-            try {
-                return revenueIngestWriter.store(records, receivedAt)
-            } catch (e: PessimisticLockingFailureException) {
-                lastFailure = e
-                // 키 순서를 지키면 적재끼리는 데드락이 나지 않아야 하므로, 이 값이 늘면 잠금 순서를 다시 본다.
-                meterRegistry.counter(MetricNames.INGEST_RETRIES).increment()
-                log.warn("Ingest transaction hit a lock conflict: attempt={}, maxAttempts={}", attempt + 1, MAX_ATTEMPTS)
-            }
+    private tailrec fun storeWithRetry(records: List<RevenueRecord>, receivedAt: OffsetDateTime, attempt: Int = 1): List<RecordOutcome> {
+        val failure = try {
+            return revenueIngestWriter.store(records, receivedAt)
+        } catch (e: PessimisticLockingFailureException) {
+            e
         }
-        throw IngestRetryExhaustedException(checkNotNull(lastFailure))
+        // 키 순서를 지키면 적재끼리는 데드락이 나지 않아야 하므로, 이 값이 늘면 잠금 순서를 다시 본다.
+        meterRegistry.counter(MetricNames.INGEST_RETRIES).increment()
+        log.warn("Ingest transaction hit a lock conflict: attempt={}, maxAttempts={}", attempt, MAX_ATTEMPTS)
+        if (attempt == MAX_ATTEMPTS) throw IngestRetryExhaustedException(failure)
+        return storeWithRetry(records, receivedAt, attempt + 1)
     }
 
     private fun recordMetrics(outcomes: List<RecordOutcome>) {

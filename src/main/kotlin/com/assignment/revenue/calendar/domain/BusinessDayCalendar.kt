@@ -11,13 +11,15 @@ class BusinessDayCalendar(private val holidays: Set<LocalDate>) {
 
     /** 기준일 다음 날부터 영업일만 세어 days번째 영업일을 돌려준다. */
     fun plusBusinessDays(base: LocalDate, days: Int): LocalDate {
-        var date = base
-        var counted = 0
-        while (counted < days) {
-            date = date.plusDays(1)
-            if (date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY || date in holidays) continue
-            counted++
-        }
-        return date
+        require(days > 0) { "days must be positive: $days" }
+        return generateSequence(base.plusDays(1)) { it.plusDays(1) }
+            .filter(::isBusinessDay)
+            .elementAt(days - 1)
+    }
+
+    private fun isBusinessDay(date: LocalDate): Boolean = date.dayOfWeek !in WEEKEND && date !in holidays
+
+    private companion object {
+        val WEEKEND = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
     }
 }

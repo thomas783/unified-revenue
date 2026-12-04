@@ -71,11 +71,11 @@ DDL은 Flyway 마이그레이션 SQL로 관리하고, `IF (NOT) EXISTS`로 다�
 
 ### 채널별 처리
 
-revenue_type마다 달라지는 채널 필드 해석과 채널별 판단(예: 네이버 배송비 라인)은 `ChannelFieldsParser` 전략 구현에 둡니다. 구현은 revenue_type마다 하나씩 `@Component` 클래스로 만들어 `revenue/application/ingest/channel/<타입>` 패키지에 두고, `RevenueRecordParser`가 목록으로 주입받아 revenue_type으로 고릅니다. 기동할 때 타입마다 전략이 정확히 하나씩 있는지 검사하므로, revenue_type을 추가하면 전략도 함께 추가합니다. 서비스는 채널을 알지 않고 `ChannelDetail`이 알려 주는 값(예: `firstSaleEligible`)만 봅니다. 공통 필드 검증과 `card_number` 제거 같은 보안 처리는 전략에 두지 않고 `RevenueRecordParser`의 공통 단계에서 합니다([D-05](docs/DESIGN_DECISIONS.md)).
+revenue_type마다 달라지는 채널 필드 해석과 채널별 판단(예: 네이버 배송비 라인)은 `ChannelFieldsParser` 전략 구현에 둡니다. 구현은 revenue_type마다 하나씩 `@Component` 클래스로 만들어 `revenue/application/ingest/channel/<타입>` 패키지에 두고, `RevenueRecordParser`가 목록으로 주입받아 revenue_type으로 고릅니다. 기동할 때 타입마다 전략이 정확히 하나씩 있는지 검사하므로, revenue_type을 추가하면 전략도 함께 추가합니다. 서비스는 채널을 알지 않고 `ChannelDetail`이 알려 주는 값(예: `firstSaleEligible`)만 봅니다. 공통 필드 검증(`CommonFieldsParser`)과 `card_number` 제거 같은 보안 처리는 전략에 두지 않고 `RevenueRecordParser`의 공통 단계에서 합니다([D-05](docs/DESIGN_DECISIONS.md)).
 
 ### 입력 검증
 
-레코드 하나의 값 때문에 적재 요청 전체가 실패하지 않게 합니다. DB가 거부하거나 바꿔 저장하는 값(컬럼 길이, 날짜 범위, U+0000과 짝 없는 서로게이트)은 `RevenueRecordParser`가 미리 INVALID로 거릅니다. 컬럼 길이나 타입을 바꾸는 마이그레이션을 추가하면 이 사전 검사도 함께 바꿉니다([D-05](docs/DESIGN_DECISIONS.md)).
+레코드 하나의 값 때문에 적재 요청 전체가 실패하지 않게 합니다. DB가 거부하거나 바꿔 저장하는 값은 미리 INVALID로 거릅니다. 컬럼 길이와 U+0000·짝 없는 서로게이트는 `StorageConstraints`가, 날짜 범위는 `CommonFieldsParser`의 형식 검사가 거릅니다. 컬럼 길이나 타입을 바꾸는 마이그레이션을 추가하면 이 사전 검사도 함께 바꿉니다([D-05](docs/DESIGN_DECISIONS.md)).
 
 ### 의존성과 버전
 

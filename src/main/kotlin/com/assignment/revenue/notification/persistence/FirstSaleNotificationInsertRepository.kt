@@ -2,6 +2,7 @@ package com.assignment.revenue.notification.persistence
 
 import com.assignment.revenue.notification.persistence.dto.NotificationRow
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.queryForList
 import org.springframework.stereotype.Repository
 
 /**
@@ -38,7 +39,7 @@ class FirstSaleNotificationInsertRepository(
         val args = rows.flatMap {
             listOf<Any>(it.businessId, it.businessDate, it.revenueId, it.requestIndex, it.key.source, it.key.sourceTxnId, it.payloadJson)
         }
-        return jdbcTemplate.queryForList(sql, Long::class.java, *args.toTypedArray()).filterNotNull()
+        return jdbcTemplate.queryForList<Long>(sql, *args.toTypedArray()).filterNotNull()
     }
 
     private fun placeholders(count: Int, row: String): String = List(count) { row }.joinToString(", ")
