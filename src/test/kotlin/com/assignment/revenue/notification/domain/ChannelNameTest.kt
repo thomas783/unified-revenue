@@ -1,6 +1,6 @@
 package com.assignment.revenue.notification.domain
 
-import com.assignment.revenue.record.domain.RevenueType
+import com.assignment.revenue.revenue.domain.RevenueType
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldNotContainDuplicates

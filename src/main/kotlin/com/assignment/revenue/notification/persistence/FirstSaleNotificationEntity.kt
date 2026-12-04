@@ -1,6 +1,6 @@
 package com.assignment.revenue.notification.persistence
 
-import com.assignment.revenue.record.persistence.RevenueEntity
+import com.assignment.revenue.revenue.persistence.RevenueEntity
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.FetchType

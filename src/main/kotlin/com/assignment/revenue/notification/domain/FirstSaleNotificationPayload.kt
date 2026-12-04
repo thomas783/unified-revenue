@@ -1,7 +1,7 @@
 package com.assignment.revenue.notification.domain
 
 import com.assignment.revenue.common.KST
-import com.assignment.revenue.record.domain.RevenueRecord
+import com.assignment.revenue.revenue.domain.RevenueRecord
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 

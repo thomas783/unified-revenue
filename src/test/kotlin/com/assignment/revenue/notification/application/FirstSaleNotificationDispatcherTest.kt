@@ -1,7 +1,7 @@
 package com.assignment.revenue.notification.application
 
 import com.assignment.revenue.common.KST
-import com.assignment.revenue.ingest.application.RevenueIngestWriter
+import com.assignment.revenue.revenue.application.ingest.RevenueIngestWriter
 import com.assignment.revenue.support.RecordingNotificationOutput
 import com.assignment.revenue.support.RecordingNotificationOutputConfiguration
 import com.assignment.revenue.support.TestcontainersConfiguration
