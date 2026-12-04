@@ -2,6 +2,7 @@ package com.assignment.revenue.notification.application
 
 import com.assignment.revenue.common.KST
 import com.assignment.revenue.revenue.application.ingest.RevenueIngestWriter
+import com.assignment.revenue.support.FixedClockConfiguration
 import com.assignment.revenue.support.RecordingNotificationOutput
 import com.assignment.revenue.support.RecordingNotificationOutputConfiguration
 import com.assignment.revenue.support.TestcontainersConfiguration
@@ -22,13 +23,14 @@ import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.queryForList
 import org.springframework.jdbc.core.queryForObject
+import java.time.Clock
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import kotlin.time.Duration.Companion.seconds
 
 // 테스트에서는 주기 작업이 꺼져 있으므로(src/test/resources/config/application.yaml), 커밋 직후 출력과 주기 조회를 따로 시험한다.
 @SpringBootTest
-@Import(TestcontainersConfiguration::class, RecordingNotificationOutputConfiguration::class)
+@Import(TestcontainersConfiguration::class, RecordingNotificationOutputConfiguration::class, FixedClockConfiguration::class)
 @ApplyExtension(SpringExtension::class)
 class FirstSaleNotificationDispatcherTest(
     private val revenueIngestWriter: RevenueIngestWriter,
@@ -37,9 +39,12 @@ class FirstSaleNotificationDispatcherTest(
     private val recordingNotificationOutput: RecordingNotificationOutput,
     private val jdbcTemplate: JdbcTemplate,
     private val meterRegistry: MeterRegistry,
+    clock: Clock,
 ) : BehaviorSpec({
 
-    val today = LocalDate.now(KST).toString()
+    // 알림은 영업일이 오늘인 승인에만 생긴다. 시스템 시계를 쓰면 이 값을 정한 뒤 적재하기 전에 자정이 지날 때 알림이 생기지 않으므로,
+    // 애플리케이션과 같은 고정 시계에서 오늘을 정한다.
+    val today = LocalDate.now(clock).toString()
 
     fun reset() {
         jdbcTemplate.execute("TRUNCATE first_sale_notification, revenue")
