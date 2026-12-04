@@ -18,8 +18,9 @@ class RevenueIngestRepository(
     private val jsonMapper: JsonMapper,
 ) {
 
-    fun insertApprovals(records: List<RevenueRecord>, receivedAt: OffsetDateTime): List<InsertedApproval> {
-        if (records.isEmpty()) return emptyList()
+    /** 새로 들어간 승인의 키와 id를 돌려준다. 이미 있던 키는 담지 않는다. */
+    fun insertApprovals(records: List<RevenueRecord>, receivedAt: OffsetDateTime): Map<RecordKey, Long> {
+        if (records.isEmpty()) return emptyMap()
         val sql = """
             INSERT INTO revenue (business_id, revenue_type, source, source_txn_id, amount,
                                  transacted_at, business_date, raw_payload, received_at)
@@ -29,8 +30,8 @@ class RevenueIngestRepository(
         """.trimIndent()
         val args = records.flatMap { recordColumns(it) + receivedAt }
         return jdbcTemplate.query(sql, { rs, _ ->
-            InsertedApproval(rs.getLong("id"), RecordKey(rs.getString("source"), rs.getString("source_txn_id")))
-        }, *args.toTypedArray())
+            RecordKey(rs.getString("source"), rs.getString("source_txn_id")) to rs.getLong("id")
+        }, *args.toTypedArray()).toMap()
     }
 
     fun insertCancellations(records: List<RevenueRecord>, receivedAt: OffsetDateTime): Set<RecordKey> {

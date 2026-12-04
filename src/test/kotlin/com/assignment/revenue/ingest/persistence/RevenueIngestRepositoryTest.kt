@@ -40,7 +40,7 @@ class RevenueIngestRepositoryTest(
             clearTransactionalTables()
 
             then("빈 VALUES로 SQL 오류를 내지 않고 빈 결과를 돌려준다") {
-                revenueIngestRepository.insertApprovals(emptyList(), receivedAt) shouldBe emptyList()
+                revenueIngestRepository.insertApprovals(emptyList(), receivedAt) shouldBe emptyMap()
                 revenueIngestRepository.insertCancellations(emptyList(), receivedAt) shouldBe emptySet()
                 revenueIngestRepository.findStoredApprovals(emptyList()) shouldBe emptyMap()
                 revenueIngestRepository.findStoredCancellations(emptyList()) shouldBe emptyMap()
@@ -57,7 +57,7 @@ class RevenueIngestRepositoryTest(
             )
 
             then("새로 들어간 키만 id와 함께 돌려준다") {
-                inserted.map { it.key } shouldContainExactly listOf(RecordKey("SHINHAN", "A2"))
+                inserted.keys.toList() shouldContainExactly listOf(RecordKey("SHINHAN", "A2"))
                 count("revenue") shouldBe 2L
             }
         }
@@ -112,14 +112,16 @@ class RevenueIngestRepositoryTest(
                     revenueRecord(sourceTxnId = "N3", businessId = 1001),
                 ),
                 receivedAt,
-            ).associateBy { it.key.sourceTxnId }
+            )
             revenueIngestRepository.insertCancellations(
                 listOf(revenueRecord(sourceTxnId = "N2", businessId = 1002, status = RecordStatus.CANCELED)),
                 receivedAt,
             )
 
-            fun row(sourceTxnId: String, businessId: Long) = ids.getValue(sourceTxnId).let {
-                NotificationRow(businessId, LocalDate.parse("2026-11-27"), it.id, it.key, 0, "{}")
+            fun key(sourceTxnId: String) = ids.keys.single { it.sourceTxnId == sourceTxnId }
+
+            fun row(sourceTxnId: String, businessId: Long) = key(sourceTxnId).let {
+                NotificationRow(businessId, LocalDate.parse("2026-11-27"), ids.getValue(it), it, 0, "{}")
             }
 
             val firstInsert = revenueIngestRepository.insertNotifications(listOf(row("N1", 1001), row("N2", 1002)))
@@ -129,7 +131,7 @@ class RevenueIngestRepositoryTest(
                 firstInsert.size shouldBe 1
                 secondInsert shouldBe emptyList()
                 jdbcTemplate.queryForList("SELECT revenue_id FROM first_sale_notification", Long::class.java) shouldContainExactly
-                    listOf(ids.getValue("N1").id)
+                    listOf(ids.getValue(key("N1")))
             }
         }
 
@@ -138,14 +140,16 @@ class RevenueIngestRepositoryTest(
             val ids = revenueIngestRepository.insertApprovals(
                 listOf("M1", "M2", "M3").map { revenueRecord(sourceTxnId = it, businessId = 1001) },
                 receivedAt,
-            ).associateBy { it.key.sourceTxnId }
+            )
             revenueIngestRepository.insertCancellations(
                 listOf(revenueRecord(sourceTxnId = "M1", businessId = 1001, status = RecordStatus.CANCELED)),
                 receivedAt,
             )
 
-            fun row(sourceTxnId: String, requestIndex: Int) = ids.getValue(sourceTxnId).let {
-                NotificationRow(1001, LocalDate.parse("2026-11-27"), it.id, it.key, requestIndex, "{}")
+            fun key(sourceTxnId: String) = ids.keys.single { it.sourceTxnId == sourceTxnId }
+
+            fun row(sourceTxnId: String, requestIndex: Int) = key(sourceTxnId).let {
+                NotificationRow(1001, LocalDate.parse("2026-11-27"), ids.getValue(it), it, requestIndex, "{}")
             }
 
             // 넘기는 순서와 상관없이 순번으로 고르는지 보려고 섞어서 넘긴다.
@@ -154,7 +158,7 @@ class RevenueIngestRepositoryTest(
             then("취소가 있는 승인을 거른 뒤 남은 후보 가운데 순번이 가장 작은 승인 하나만 넣는다") {
                 inserted.size shouldBe 1
                 jdbcTemplate.queryForList("SELECT revenue_id FROM first_sale_notification", Long::class.java) shouldContainExactly
-                    listOf(ids.getValue("M2").id)
+                    listOf(ids.getValue(key("M2")))
             }
         }
     }

@@ -46,8 +46,7 @@ class RevenueIngestWriter(
         val approvalCandidates = firstOccurrences(approvals, outcomes)
         val cancellationCandidates = firstOccurrences(cancellations, outcomes)
 
-        val inserted = revenueIngestRepository.insertApprovals(approvalCandidates.sortedBy { it.key }, receivedAt)
-        val approvalIds = inserted.associate { it.key to it.id }
+        val approvalIds = revenueIngestRepository.insertApprovals(approvalCandidates.sortedBy { it.key }, receivedAt)
         classify(
             "revenue",
             approvalCandidates,
