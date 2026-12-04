@@ -5,7 +5,6 @@ import com.assignment.revenue.revenue.application.ingest.dto.RecordOutcome
 import com.assignment.revenue.revenue.application.ingest.dto.StoredApproval
 import com.assignment.revenue.revenue.domain.RecordStatus
 import com.assignment.revenue.revenue.domain.RevenueRecord
-import com.assignment.revenue.revenue.domain.RevenueRowKey
 import com.assignment.revenue.revenue.persistence.RevenueIngestRepository
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
@@ -36,47 +35,49 @@ class RevenueIngestWriter(
     @ConcurrencyLimit(limitString = "\${revenue.ingest.max-concurrent-writes}")
     @Transactional
     fun store(records: List<RevenueRecord>, receivedAt: OffsetDateTime): List<RecordOutcome> {
-        val outcomes = mutableListOf<RecordOutcome>()
-        val candidates = firstOccurrences(records, outcomes)
+        val (candidates, repeated) = splitRepeatedKeys(records)
         val insertedIds = revenueIngestRepository.insertRecords(candidates.sortedBy { it.rowKey }, receivedAt)
-        classify(candidates, insertedIds.keys, outcomes)
+        val (created, existing) = candidates.partition { it.rowKey in insertedIds }
 
-        val storedApprovals = candidates
-            .filter { it.status == RecordStatus.APPROVED && it.rowKey in insertedIds }
+        val storedApprovals = created
+            .filter { it.status == RecordStatus.APPROVED }
             .map { StoredApproval(it, insertedIds.getValue(it.rowKey)) }
         if (storedApprovals.isNotEmpty()) {
             // 리스너는 이 트랜잭션 안에서 동기로 실행되므로, 리스너가 쓴 행도 매출 행과 함께 커밋되거나 롤백된다.
             applicationEventPublisher.publishEvent(ApprovalsStoredEvent(storedApprovals))
         }
-        return outcomes
+        return repeated + created.map { it.outcome(IngestResult.CREATED) } + compareWithStored(existing)
     }
 
-    /** 같은 요청 안에서 행 키가 겹치면 배열 순서상 첫 레코드만 저장 후보로 남긴다. */
-    private fun firstOccurrences(records: List<RevenueRecord>, outcomes: MutableList<RecordOutcome>): List<RevenueRecord> {
-        val firsts = LinkedHashMap<RevenueRowKey, RevenueRecord>()
-        for (record in records) {
-            val first = firsts.putIfAbsent(record.rowKey, record) ?: continue
-            outcomes += if (first.payload == record.payload) {
-                record.outcome(IngestResult.DUPLICATE, "같은 요청에 같은 레코드가 이미 있습니다.")
-            } else {
-                record.outcome(IngestResult.CONFLICT, "같은 요청에 같은 키로 내용이 다른 레코드가 이미 있습니다.")
+    /**
+     * 같은 요청 안에서 행 키가 겹치면 배열 순서상 첫 레코드만 저장 후보로 남긴다.
+     * 저장 후보와, 뒤에 겹친 레코드의 결과(DUPLICATE나 CONFLICT)를 돌려준다.
+     */
+    private fun splitRepeatedKeys(records: List<RevenueRecord>): Pair<List<RevenueRecord>, List<RecordOutcome>> {
+        val groups = records.groupBy { it.rowKey }.values
+        val repeated = groups.flatMap { group ->
+            val first = group.first()
+            group.drop(1).map { record ->
+                if (record.payload == first.payload) {
+                    record.outcome(IngestResult.DUPLICATE, "같은 요청에 같은 레코드가 이미 있습니다.")
+                } else {
+                    record.outcome(IngestResult.CONFLICT, "같은 요청에 같은 키로 내용이 다른 레코드가 이미 있습니다.")
+                }
             }
         }
-        return firsts.values.toList()
+        return groups.map { it.first() } to repeated
     }
 
-    /** 새로 들어간 행은 CREATED, 이미 있던 행은 저장된 원문과 비교해 DUPLICATE나 CONFLICT로 정한다. */
-    private fun classify(candidates: List<RevenueRecord>, insertedKeys: Set<RevenueRowKey>, outcomes: MutableList<RecordOutcome>) {
-        val (created, existing) = candidates.partition { it.rowKey in insertedKeys }
-        created.forEach { outcomes += it.outcome(IngestResult.CREATED) }
+    /** 이미 있던 행은 저장된 원문과 비교해 DUPLICATE나 CONFLICT로 정한다. */
+    private fun compareWithStored(existing: List<RevenueRecord>): List<RecordOutcome> {
         val sameAsStored = revenueIngestRepository.findStoredRecords(existing)
-        for (record in existing) {
+        return existing.map { record ->
             if (checkNotNull(sameAsStored[record.rowKey]) { "Stored row not found for ${record.rowKey}" }) {
-                outcomes += record.outcome(IngestResult.DUPLICATE, "이미 저장된 레코드입니다.")
+                record.outcome(IngestResult.DUPLICATE, "이미 저장된 레코드입니다.")
             } else {
                 // 같은 키, 같은 종류인데 내용이 다른 재전송은 저장하지 않고 드러내기만 한다(docs/ERD.md E-8).
                 log.warn("Ignored conflicting record: source={}, sourceTxnId={}, status={}", record.source, record.sourceTxnId, record.status)
-                outcomes += record.outcome(IngestResult.CONFLICT, "같은 키로 내용이 다른 레코드가 이미 저장되어 있습니다.")
+                record.outcome(IngestResult.CONFLICT, "같은 키로 내용이 다른 레코드가 이미 저장되어 있습니다.")
             }
         }
     }
