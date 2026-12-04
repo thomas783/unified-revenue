@@ -252,7 +252,9 @@ DDL 관리:
 
 결정 변경(2026-12-03, 사용자): ERD를 설계하면서 테이블 구성을 바꿨습니다. 승인은 `revenue`, 취소는 `revenue_claim`에 담고, sales_status_history는 두지 않습니다. 알림 대기 행은 `first_sale_notification`, 사업장과 공휴일은 `business`, `holiday`입니다. `revenue`에는 status 컬럼을 두지 않습니다. 컬럼, 제약, 인덱스와 선택 근거(E-1~E-10)는 [ERD](./ERD.md)에 있습니다.
 
-결정 변경(2026-12-04, 사용자): 승인과 취소를 `revenue` 한 테이블에 담고, `revenue`에 `status` 컬럼(APPROVED, CANCELED)을 다시 둡니다. `revenue`와 `revenue_claim`은 컬럼이 거의 같았고, 취소에만 있는 속성이나 생애 주기가 없었기 때문입니다. V4 마이그레이션이 기존 취소 행을 옮기고 `revenue_claim`을 지웠습니다([ERD](./ERD.md) E-7, E-9).
+결정 변경(2026-12-04, 사용자): 승인과 취소를 `revenue` 한 테이블에 담고, `revenue`에 `status` 컬럼(APPROVED, CANCELED)을 다시 둡니다. `revenue`와 `revenue_claim`은 컬럼이 거의 같았고, 취소에만 있는 속성이나 생애 주기가 없었기 때문입니다. V4 마이그레이션이 기존 취소 행을 옮기고 `revenue_claim`을 지웠습니다([ERD](./ERD.md) E-7, E-9). V4는 같은 날 V1로 합쳤습니다(아래).
+
+결정 변경(2026-12-04, 사용자, 마이그레이션): V1~V4 네 마이그레이션을 `V1__create_schema.sql` 하나로 합쳤습니다. 제출 전까지 배포한 적이 없어 기준선을 다시 잡아도 안전하고, 한 파일이 읽기 쉽기 때문입니다. 최종 스키마를 따로 모은 `db/schema.sql`과, 그 파일을 마이그레이션 결과와 비교하던 테스트도 지웠습니다. 앞으로 스키마를 바꿀 때는 새 버전 파일을 추가합니다([TECH_STACK](./TECH_STACK.md) TS-6, [ERD](./ERD.md) 머리말).
 
 상태: 결정
 

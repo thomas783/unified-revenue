@@ -1,6 +1,8 @@
 # ERD와 테이블 설계
 
-> 상태: 결정 (2026-12-03, 2026-12-04 갱신). 결정 문서([SPEC_DECISIONS](./SPEC_DECISIONS.md), [DESIGN_DECISIONS](./DESIGN_DECISIONS.md))에서 정한 내용을 테이블 구조로 옮긴 문서입니다. 7절의 E-1~E-10은 사용자가 정했고, E-11과 5절의 적재 순서 규칙은 PR #7 리뷰의 지적을 반영해 정했습니다. 제출하는 스키마의 원본은 Flyway 마이그레이션 SQL(`src/main/resources/db/migration/V1__create_schema.sql`, 공휴일은 `V2__insert_holidays_2026_2027.sql`, 사업장 기본키 이름 변경은 `V3__rename_business_id_to_id.sql`, 승인과 취소를 한 테이블로 합친 변경은 `V4__merge_claims_into_revenue.sql`)이며, 이 문서는 그 설계 근거입니다. 적용된 마이그레이션은 고치지 않으므로, V1·V2의 SQL 주석은 문서 이름을 바꾸기 전의 이름(`docs/09-erd.md`, `docs/04-domain-notes.md`)을 가리킵니다. 지금 이름은 이 문서(`docs/ERD.md`)와 `docs/DOMAIN_NOTES.md`입니다. 같은 이유로 V1은 취소 테이블 `revenue_claim`을 만들고 V4가 그 테이블을 지웁니다. 마이그레이션을 모두 적용한 최종 상태는 `db/schema.sql` 한 파일로도 볼 수 있습니다.
+> 상태: 결정 (2026-12-03, 2026-12-04 갱신). 결정 문서([SPEC_DECISIONS](./SPEC_DECISIONS.md), [DESIGN_DECISIONS](./DESIGN_DECISIONS.md))에서 정한 내용을 테이블 구조로 옮긴 문서입니다. 7절의 E-1~E-10은 사용자가 정했고, E-11과 5절의 적재 순서 규칙은 PR #7 리뷰의 지적을 반영해 정했습니다. 제출하는 스키마의 원본은 Flyway 마이그레이션 SQL `src/main/resources/db/migration/V1__create_schema.sql` 한 파일이며, 이 문서는 그 설계 근거입니다.
+
+마이그레이션은 처음에 네 파일이었습니다. V1은 스키마, V2는 2026·2027년 공휴일, V3는 사업장 기본키 이름 변경, V4는 승인과 취소를 한 테이블로 합친 변경이었고, 최종 상태를 한 파일로 모은 `db/schema.sql`도 따로 두었습니다. 2026-12-04에 사용자가 네 파일을 V1 하나로 합치고 `db/schema.sql`을 지우기로 했습니다. 제출 전까지 배포한 적이 없어 기준선을 다시 잡아도 안전하고, 한 파일이 읽기 쉽기 때문입니다. 지금 V1에는 최종 스키마와 2026·2027년 공휴일이 함께 있습니다. 앞으로 스키마를 바꿀 때는 새 버전 파일을 추가합니다. 합치기 전의 파일로 만든 로컬 DB는 Flyway 검증에 실패하므로 `docker compose down -v`로 지우고 다시 만들어야 합니다. 이때 로컬 데이터도 함께 지워집니다. 이 문서에 나오는 V2, V3, V4는 합치기 전의 파일을 가리키는 기록입니다.
 
 ## 1. 설계 근거
 
@@ -32,6 +34,7 @@ erDiagram
         varchar revenue_type "CARD, DELIVERY_APP, ONLINE_SHOPPING"
         varchar source UK "UK(source, source_txn_id, status)"
         varchar source_txn_id UK
+        varchar status UK "APPROVED, CANCELED(E-9)"
         bigint amount
         timestamptz transacted_at
         date business_date
@@ -43,7 +46,6 @@ erDiagram
         int deposit_attempts
         int deposit_waiting_year "WAITING_CALENDAR일 때"
         timestamptz deposit_calculated_at
-        varchar status UK "APPROVED, CANCELED(E-9)"
     }
 
     first_sale_notification {
@@ -79,6 +81,7 @@ erDiagram
 | `business_id` | `bigint` | N | 사업장 ID. `business`에 외래 키를 걸지 않습니다(S-13). |
 | `revenue_type` | `varchar(20)` | N | CARD, DELIVERY_APP, ONLINE_SHOPPING. 관측성의 "채널" 단위입니다(S-16). |
 | `source` | `varchar(30)` | N | SHINHAN, KB, HYUNDAI, BC, BAEMIN, COUPANG_EATS, YOGIYO, NAVER_SMARTSTORE. 모르는 값도 받습니다(S-14의 대체 표시). |
+| `status` | `varchar(20)` | N | APPROVED 또는 CANCELED(CHECK). 유일 키 (source, source_txn_id, status)의 일부입니다(E-9). |
 | `source_txn_id` | `varchar(100)` | N | 원천 거래 ID. 숫자처럼 보여도 문자열입니다(D-04). |
 | `amount` | `bigint` | N | 원 단위 정수. 받은 그대로 저장합니다(S-18). |
 | `transacted_at` | `timestamptz` | N | 거래 시각. 알림의 {HH:mm}에 씁니다(S-15). |
@@ -91,7 +94,6 @@ erDiagram
 | `deposit_attempts` | `int` | N | 보강 시도 횟수(기본값 0). 계산할 때마다 1씩 늘어납니다. 지금은 계산에 실패 경로가 없어 FAILED로 바꾸는 상한을 두지 않았습니다(D-01). |
 | `deposit_waiting_year` | `int` | Y | WAITING_CALENDAR일 때, 공휴일 데이터가 없어 계산하지 못한 연도. 다른 상태에서는 NULL입니다(E-11). |
 | `deposit_calculated_at` | `timestamptz` | Y | 입금예정일을 채운 시각. 주입한 `Clock`으로 기록합니다(D-09). |
-| `status` | `varchar(20)` | N | APPROVED 또는 CANCELED(CHECK). 유일 키 (source, source_txn_id, status)의 일부입니다(E-9). V4에서 덧붙인 컬럼이라 실제 컬럼 순서는 마지막입니다. |
 
 취소 행의 공통 필드는 취소 레코드에 들어 있는 그대로입니다(예: `transacted_at`은 취소 레코드가 준 시각). 행은 저장한 뒤 입금예정일 보강 컬럼만 바뀝니다.
 
@@ -107,7 +109,7 @@ erDiagram
 | 있음 | 있음 | 승인 후 취소(또는 취소가 먼저 온 뒤 승인) |
 | 없음 | 있음 | 원거래를 알 수 없는 취소 |
 
-처음에는 취소를 별도 테이블 `revenue_claim`에 담았습니다. 이 테이블은 `revenue`와 컬럼이 같았고, 값이 CANCEL 하나뿐인 `claim_type`만 더 있었습니다. 2026-12-04에 한 테이블로 합치면서(E-7), V4 마이그레이션이 `revenue_claim`의 행을 `revenue`의 CANCELED 행으로 옮기고 테이블을 지웠습니다. 옮긴 행의 id는 `revenue_id_seq`에서 새로 받습니다. 두 테이블의 시퀀스가 따로라 id가 겹칠 수 있기 때문입니다. `revenue_claim`의 시퀀스와 인덱스도 테이블과 함께 없어졌습니다. V4는 마지막에 `ANALYZE revenue`로 통계를 갱신합니다. 빈 통계로 만든 실행 계획이 큰 테이블을 훑는 채로 남지 않게 하려는 것입니다([LOAD_TEST](./LOAD_TEST.md) 5.1절).
+처음에는 취소를 별도 테이블 `revenue_claim`에 담았습니다. 이 테이블은 `revenue`와 컬럼이 같았고, 값이 CANCEL 하나뿐인 `claim_type`만 더 있었습니다. 2026-12-04에 한 테이블로 합치면서(E-7), V4 마이그레이션이 `revenue_claim`의 행을 `revenue`의 CANCELED 행으로 옮기고 테이블을 지웠습니다. 옮긴 행의 id는 `revenue_id_seq`에서 새로 받습니다. 두 테이블의 시퀀스가 따로라 id가 겹칠 수 있기 때문입니다. `revenue_claim`의 시퀀스와 인덱스도 테이블과 함께 없어졌습니다. V4는 마지막에 `ANALYZE revenue`로 통계를 갱신했습니다. 빈 통계로 만든 실행 계획이 큰 테이블을 훑는 채로 남지 않게 하려는 것이었습니다([LOAD_TEST](./LOAD_TEST.md) 5.1절). 같은 날 V4를 V1로 합치면서 행을 옮기는 단계와 `ANALYZE`는 없어졌습니다. 지금 V1은 `status`가 있는 `revenue`를 빈 테이블로 만들므로 옮길 행이 없습니다.
 
 ### 3.3 `first_sale_notification` (알림 대기 행, 아웃박스)
 
@@ -135,7 +137,7 @@ erDiagram
 | `id` | `bigint` | N | 사업장 ID. 다른 테이블의 `business_id`가 이 값을 가리킵니다. |
 | `name` | `varchar(100)` | N | 상호명. 이 테이블에 없는 사업장은 "사업장 {business_id}"로 출력합니다(S-13). |
 
-기본키 이름은 처음에 `business_id`였으나, 다른 테이블처럼 기본키는 `id`, 다른 테이블을 가리키는 컬럼은 `<테이블>_id`로 맞추려고 V3 마이그레이션에서 `id`로 바꿨습니다(사용자, 2026-12-03). 이미 적용된 V1을 고치면 기존 DB의 Flyway 체크섬이 어긋나므로 새 마이그레이션으로 바꿨습니다.
+기본키 이름은 처음에 `business_id`였으나, 다른 테이블처럼 기본키는 `id`, 다른 테이블을 가리키는 컬럼은 `<테이블>_id`로 맞추려고 V3 마이그레이션에서 `id`로 바꿨습니다(사용자, 2026-12-03). 이미 적용된 V1을 고치면 기존 DB의 Flyway 체크섬이 어긋나므로 새 마이그레이션으로 바꿨습니다. 2026-12-04에 마이그레이션을 합친 뒤로는 V1이 처음부터 `id`로 만듭니다.
 
 운영에는 이미 있는 테이블이라고 가정합니다. 이 저장소에서는 같은 역할의 테이블을 운영 마이그레이션(`db/migration`)으로 만들고, 샘플의 상호명 세 건은 로컬·테스트에서만 적용하는 Flyway 위치(`db/seed`의 반복 마이그레이션 `R__sample_business.sql`)에 넣습니다. 이 위치는 `local` 프로파일(`bootRun`과 테스트)에서만 켭니다(E-6).
 
@@ -146,7 +148,7 @@ erDiagram
 | `holiday_date` | `date` | N | 관공서 공휴일(대체·임시공휴일, 선거일 포함) |
 | `name` | `varchar(50)` | N | 공휴일 이름 |
 
-공휴일은 기준 데이터이므로 운영 마이그레이션에 넣습니다. 2026년 목록은 [DOMAIN_NOTES](./DOMAIN_NOTES.md) T03에 출처와 함께 있습니다. 2026년 말 영업일의 입금예정일은 2027년으로 넘어가므로, 2027년 목록도 공휴일 마이그레이션(V2)에 함께 넣었습니다(E-6). 2027년 목록은 우주항공청 「2027년 월력요항」(2026-06-29 발표)과 한국천문연구원 천문우주지식정보 달력자료로 확인했고, 공휴일 24일이 보도자료의 수와 맞습니다. 다음 연도 목록은 매년 연말 전에 새 마이그레이션으로 추가합니다.
+공휴일은 기준 데이터이므로 운영 마이그레이션에 넣습니다. 2026년 목록은 [DOMAIN_NOTES](./DOMAIN_NOTES.md) T03에 출처와 함께 있습니다. 2026년 말 영업일의 입금예정일은 2027년으로 넘어가므로, 2027년 목록도 함께 넣었습니다(E-6). 두 해의 목록은 처음에 공휴일 마이그레이션 V2에 있었고, 지금은 V1에 있습니다. 2027년 목록은 우주항공청 「2027년 월력요항」(2026-06-29 발표)과 한국천문연구원 천문우주지식정보 달력자료로 확인했고, 공휴일 24일이 보도자료의 수와 맞습니다. 다음 연도 목록은 매년 연말 전에 새 마이그레이션으로 추가합니다.
 
 2026-12-03에 Flyway에는 DDL만 두고 공휴일을 따로 넣는 방식(repeatable 마이그레이션 `db/reference/R__holidays.sql`, 또는 시작할 때 데이터 파일을 연도 단위로 동기화하는 ApplicationRunner)을 검토했습니다. 사용자가 지금 방식(연도마다 versioned 마이그레이션)을 유지하기로 했습니다.
 
@@ -205,7 +207,7 @@ D-07의 예시처럼 하루 매출이 500만 건이라고 가정하면, `revenue
 | E-4 | 큰 테이블의 크기 관리 | A. 지금은 파티셔닝하지 않고, 확장 방안을 README에 적음: 유일 키의 의미가 그대로입니다. B. `business_date` 월 단위로 범위 파티셔닝: 오래된 데이터를 파티션 단위로 지울 수 있습니다. 대신 PostgreSQL은 파티션 키를 유일 제약에 넣어야 하므로 중복 판단 키에 `business_date`가 들어가고, 같은 거래가 다른 영업일로 오면 중복을 막지 못합니다. | A | 결정: 제안대로(사용자, 2026-12-03) |
 | E-5 | 값 목록이 정해진 컬럼의 저장 방식 | A. `varchar`와 CHECK 제약: 값을 추가할 때 마이그레이션 하나면 되고 JPA의 문자열 enum 매핑과 잘 맞습니다. B. PostgreSQL enum 타입: 저장 공간이 작지만 값 추가·삭제가 번거롭고 JPA 매핑에 추가 설정이 필요합니다. C. 제약 없는 `varchar`: 잘못된 값을 DB가 막지 못합니다. | A. 단, `source`는 모르는 값도 받으므로 CHECK를 두지 않습니다. | 결정: 제안대로(사용자, 2026-12-03) |
 | E-6 | 샘플 사업장과 공휴일 데이터를 넣는 방식 | A. 운영 마이그레이션에 함께 넣음: 단순하지만 샘플 사업장이 운영 DB에도 들어갑니다. B. 공휴일은 기준 데이터이므로 운영 마이그레이션에, 샘플 사업장은 로컬·테스트에서만 적용하는 Flyway 위치에 넣음: 운영과 샘플이 섞이지 않습니다. 설정이 하나 늘어납니다. C. 테스트 코드에서만 넣음: 로컬 실행에서는 상호명 대신 대체 문구가 나옵니다. | B. 공휴일은 출처를 확인한 2026년부터 넣고, 2027년은 출처를 확인한 뒤 추가합니다. | 결정: 제안대로(사용자, 2026-12-03). PR #7 리뷰의 지적에 따라, 2026년 말 영업일의 입금예정일이 2027년에 닿으므로 2027년 목록도 첫 마이그레이션에 넣습니다. |
-| E-7 | 취소와, 같은 키로 뒤에 온 레코드를 어디에 둘지 | A. 같은 행의 상태를 바꾸고 `revenue_history`에 이력과 충돌 원문을 남김: 원문을 모두 남기지만, 취소 때 기존 행을 잠그고 갱신합니다. B. `revenue`에 `canceled_at`, `cancel_payload`를 둠: 테이블이 줄지만 충돌과 늦은 승인의 원문이 남지 않습니다. C. 상태만 바꿈: 취소 원문까지 잃습니다. D. 모든 취소를 클레임 테이블에 쌓음: 적재가 INSERT만으로 끝나고, 취소가 먼저 와도 두 원문이 모두 남습니다. 승인 저장 때 클레임을 확인해야 하고, 보강 스케줄러가 두 테이블을 처리합니다. | 처음에는 A를 제안했습니다. "단일 테이블"을 모든 레코드가 한 테이블에 있어야 한다는 뜻으로 읽었기 때문입니다. | 결정: D(사용자 제안, 2026-12-03). 사용자는 "단일 테이블"을 표준화된 한 가지 형태의 테이블로 담는다는 뜻으로 해석했습니다(S-17). 결정 변경(사용자, 2026-12-04): `revenue`와 `revenue_claim`은 컬럼이 거의 같았고, 취소에만 있는 속성이나 생애 주기가 없었습니다. 그래서 사용자가 `status` 컬럼을 둔 한 테이블로 합치기로 했습니다. E-10의 C(상태 이벤트 모델)를 APPROVED와 CANCELED로 좁힌 형태입니다. 같은 거래의 승인과 취소는 `status`가 다른 두 행이고, 적재는 여전히 INSERT만으로 끝나며, 도착 순서와 상관없이 두 원문이 남습니다. 기존 취소 행은 V4 마이그레이션이 옮겼습니다. 대신 알림 대기 행의 취소 확인이 승인까지 담은 큰 `revenue`를 보게 되어, 빈 통계로 만든 실행 계획의 비용이 다시 커졌습니다([LOAD_TEST](./LOAD_TEST.md) 5.1절). |
+| E-7 | 취소와, 같은 키로 뒤에 온 레코드를 어디에 둘지 | A. 같은 행의 상태를 바꾸고 `revenue_history`에 이력과 충돌 원문을 남김: 원문을 모두 남기지만, 취소 때 기존 행을 잠그고 갱신합니다. B. `revenue`에 `canceled_at`, `cancel_payload`를 둠: 테이블이 줄지만 충돌과 늦은 승인의 원문이 남지 않습니다. C. 상태만 바꿈: 취소 원문까지 잃습니다. D. 모든 취소를 클레임 테이블에 쌓음: 적재가 INSERT만으로 끝나고, 취소가 먼저 와도 두 원문이 모두 남습니다. 승인 저장 때 클레임을 확인해야 하고, 보강 스케줄러가 두 테이블을 처리합니다. | 처음에는 A를 제안했습니다. "단일 테이블"을 모든 레코드가 한 테이블에 있어야 한다는 뜻으로 읽었기 때문입니다. | 결정: D(사용자 제안, 2026-12-03). 사용자는 "단일 테이블"을 표준화된 한 가지 형태의 테이블로 담는다는 뜻으로 해석했습니다(S-17). 결정 변경(사용자, 2026-12-04): `revenue`와 `revenue_claim`은 컬럼이 거의 같았고, 취소에만 있는 속성이나 생애 주기가 없었습니다. 그래서 사용자가 `status` 컬럼을 둔 한 테이블로 합치기로 했습니다. E-10의 C(상태 이벤트 모델)를 APPROVED와 CANCELED로 좁힌 형태입니다. 같은 거래의 승인과 취소는 `status`가 다른 두 행이고, 적재는 여전히 INSERT만으로 끝나며, 도착 순서와 상관없이 두 원문이 남습니다. 기존 취소 행은 V4 마이그레이션이 옮겼습니다. V4는 같은 날 V1로 합쳤습니다(문서 머리말). 대신 알림 대기 행의 취소 확인이 승인까지 담은 큰 `revenue`를 보게 되어, 빈 통계로 만든 실행 계획의 비용이 다시 커졌습니다([LOAD_TEST](./LOAD_TEST.md) 5.1절). |
 | E-8 | 같은 키, 같은 종류인데 내용이 다른 재전송 | A. 저장하지 않고 응답, 로그, 지표로만 드러냄: 단순합니다. 이 경우의 원문은 남지 않으며 README에 밝힙니다. B. 충돌 테이블에 원문을 남김: 원문 보존을 예외 없이 지키지만 테이블이 늡니다. | A | 결정: A(사용자, 2026-12-03) |
 | E-9 | `revenue.status` 컬럼 | A. 뺌: 이 테이블에는 승인만 들어가므로 값이 항상 APPROVED입니다. B. 유지: 표준 포맷 필드를 그대로 두지만, 값이 하나뿐이고 취소만 있는 거래는 나타내지 못합니다. 현재 상태를 담으려고 갱신하면 INSERT만 하는 적재의 이점을 잃습니다. | A | 결정: A(사용자, 2026-12-03). 결정 변경(사용자, 2026-12-04): E-7의 변경으로 `revenue`에 승인과 취소가 함께 들어가므로 `status` 컬럼을 다시 둡니다(B). 값은 APPROVED와 CANCELED이고, 행을 갱신하지 않으므로 거래의 현재 상태가 아니라 그 행이 담은 레코드의 상태입니다. 유일 키 (source, source_txn_id, status)의 일부입니다. |
 | E-10 | APPROVED, CANCELED가 아닌 `status`(예: 승인 대기) | A. 받지 않음: 그 레코드만 INVALID로 응답하고 지표로 셉니다. 의미를 모르는 상태를 추측해 저장하지 않습니다. B. 원문만 보관: 나중에 같은 키로 승인이 오면 상태 전이가 필요해집니다. C. 상태 이벤트 모델((source, source_txn_id, status)마다 한 행)로 일반화: 어떤 상태든 받지만 "같은 거래 = 한 행"이 바뀝니다. | A. 원천의 세부 상태(`card_status`, `settle_type`)는 `raw_payload`에 남습니다. 새 상태를 지원하려면 의미를 정한 뒤, 매출이면 `revenue`, 클레임이면 `claim_type`을 추가합니다. | 결정: A(사용자, 2026-12-03). 일단 단순하게 갑니다. 변경(사용자, 2026-12-04): E-7의 결정 변경으로 `revenue`가 C의 형태((source, source_txn_id, status)마다 한 행)가 되었습니다. 받는 값은 여전히 APPROVED와 CANCELED뿐이라 A는 그대로입니다. 새 상태를 지원하려면 의미를 정한 뒤 `ck_revenue_status`에 값을 추가합니다. |
