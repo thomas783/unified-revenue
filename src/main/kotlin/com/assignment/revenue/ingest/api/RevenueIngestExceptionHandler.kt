@@ -12,9 +12,9 @@ class RevenueIngestExceptionHandler {
 
     @ExceptionHandler(InvalidIngestRequestException::class)
     fun handleInvalidRequest(e: InvalidIngestRequestException): ProblemDetail =
-        ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.message ?: "잘못된 요청입니다.")
+        ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.message)
 
     @ExceptionHandler(IngestRetryExhaustedException::class)
     fun handleRetryExhausted(e: IngestRetryExhaustedException): ProblemDetail =
-        ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, e.message ?: "잠시 뒤 다시 시도해 주세요.")
+        ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, e.message)
 }
