@@ -1,0 +1,69 @@
+package com.assignment.revenue.notification.application
+
+import com.assignment.revenue.common.MetricNames
+import com.assignment.revenue.notification.persistence.FirstSaleNotificationInsertRepository
+import com.assignment.revenue.notification.persistence.dto.NotificationRow
+import com.assignment.revenue.revenue.application.ingest.ApprovalsStoredEvent
+import io.micrometer.core.instrument.MeterRegistry
+import org.springframework.context.ApplicationEventPublisher
+import org.springframework.context.event.EventListener
+import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Propagation
+import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.event.TransactionPhase
+import org.springframework.transaction.event.TransactionalEventListener
+import tools.jackson.databind.json.JsonMapper
+import java.time.Clock
+import java.time.LocalDate
+
+/**
+ * 새로 저장된 승인 가운데 첫 매출 알림 대상을 알림 대기 행으로 넣는다(docs/SPEC_DECISIONS.md S-03, S-12).
+ * 적재 트랜잭션 안에서 동기로 받으므로, 알림 대기 행은 매출 행과 함께 커밋되거나 함께 롤백된다(트랜잭셔널 아웃박스).
+ * 트랜잭션 밖에서 불리면(예: 리스너를 비동기로 바꾸면) 이 보장이 깨지므로 MANDATORY로 막는다.
+ */
+@Component
+class FirstSaleNotificationEnqueuer(
+    private val firstSaleNotificationInsertRepository: FirstSaleNotificationInsertRepository,
+    private val firstSaleNotificationPayloadFactory: FirstSaleNotificationPayloadFactory,
+    private val jsonMapper: JsonMapper,
+    private val clock: Clock,
+    private val applicationEventPublisher: ApplicationEventPublisher,
+    private val meterRegistry: MeterRegistry,
+) {
+
+    /**
+     * 금액이 양수이고 영업일이 오늘이며 채널이 첫 매출 대상인 승인을 모두 후보로 넘긴다. 같은 키의 취소 행이 있는 후보를 거른 뒤
+     * 사업장·영업일마다 요청 배열 순서상 첫 건을 고르는 일은 SQL이 한다.
+     */
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    fun enqueue(event: ApprovalsStoredEvent) {
+        val today = LocalDate.now(clock)
+        val candidates = event.approvals.filter {
+            it.record.amount > 0 && it.record.businessDate == today && it.record.detail.firstSaleEligible
+        }
+        if (candidates.isEmpty()) return
+        val payloads = firstSaleNotificationPayloadFactory.create(candidates.map { it.record })
+        val rows = candidates.map {
+            NotificationRow(
+                businessId = it.record.businessId,
+                businessDate = it.record.businessDate,
+                revenueId = it.revenueId,
+                key = it.record.key,
+                requestIndex = it.record.index,
+                payloadJson = jsonMapper.writeValueAsString(payloads.getValue(it.record)),
+            )
+        }
+        val ids = firstSaleNotificationInsertRepository.insertNotifications(rows)
+        if (ids.isNotEmpty()) {
+            // 출력 리스너는 커밋된 뒤에만 받으므로, 롤백되거나 재시도로 버려진 시도의 알림은 출력되지 않는다.
+            applicationEventPublisher.publishEvent(FirstSaleNotificationsEnqueuedEvent(ids))
+        }
+    }
+
+    /** 커밋된 알림 대기 행만 센다. 롤백되거나 재시도로 버려진 시도의 행은 세지 않는다. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    fun countEnqueued(event: FirstSaleNotificationsEnqueuedEvent) {
+        meterRegistry.counter(MetricNames.NOTIFICATIONS_ENQUEUED).increment(event.notificationIds.size.toDouble())
+    }
+}

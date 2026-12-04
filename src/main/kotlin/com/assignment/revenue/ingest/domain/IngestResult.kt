@@ -1,4 +1,0 @@
-package com.assignment.revenue.ingest.domain
-
-/** 레코드 하나의 적재 결과(docs/03 D-05). 기존 행을 갱신하지 않으므로 UPDATED는 없다. */
-enum class IngestResult { CREATED, DUPLICATE, CONFLICT, INVALID }

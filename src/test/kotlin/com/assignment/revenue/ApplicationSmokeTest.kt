@@ -1,17 +1,20 @@
 package com.assignment.revenue
 
-import com.assignment.revenue.config.KST
+import com.assignment.revenue.common.KST
 import com.assignment.revenue.support.TestcontainersConfiguration
 import io.kotest.core.extensions.ApplyExtension
 import io.kotest.core.spec.style.BehaviorSpec
 import io.kotest.extensions.spring.SpringExtension
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.web.server.LocalServerPort
+import org.springframework.context.ApplicationContext
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.scheduling.config.ScheduledTaskHolder
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -26,6 +29,7 @@ import java.time.ZoneId
 class ApplicationSmokeTest(
     private val jdbcTemplate: JdbcTemplate,
     private val clock: Clock,
+    private val applicationContext: ApplicationContext,
     @LocalServerPort private val port: Int,
 ) : BehaviorSpec({
 
@@ -53,6 +57,14 @@ class ApplicationSmokeTest(
             then("Asia/Seoul이고 현재 시각이 +09:00으로 표시된다") {
                 timeZone shouldBe "Asia/Seoul"
                 offset shouldBe "+09:00"
+            }
+        }
+
+        `when`("등록된 주기 작업(@Scheduled)을 조회하면") {
+            val scheduledTasks = applicationContext.getBeansOfType(ScheduledTaskHolder::class.java).values.flatMap { it.scheduledTasks }
+
+            then("테스트에서는 하나도 없다(scheduling.enabled=false)") {
+                scheduledTasks.shouldBeEmpty()
             }
         }
 

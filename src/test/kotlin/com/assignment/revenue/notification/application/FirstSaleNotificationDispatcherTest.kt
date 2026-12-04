@@ -1,7 +1,7 @@
 package com.assignment.revenue.notification.application
 
-import com.assignment.revenue.config.KST
-import com.assignment.revenue.ingest.application.RevenueIngestWriter
+import com.assignment.revenue.common.KST
+import com.assignment.revenue.revenue.application.ingest.RevenueIngestWriter
 import com.assignment.revenue.support.RecordingNotificationOutput
 import com.assignment.revenue.support.RecordingNotificationOutputConfiguration
 import com.assignment.revenue.support.TestcontainersConfiguration
@@ -25,8 +25,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.seconds
 
-// 주기 조회가 끼어들지 않도록 간격을 늘려, 커밋 직후 출력과 주기 조회를 따로 시험한다.
-@SpringBootTest(properties = ["notification.dispatcher.poll-interval=PT1H"])
+// 테스트에서는 주기 작업이 꺼져 있으므로(src/test/resources/config/application.yaml), 커밋 직후 출력과 주기 조회를 따로 시험한다.
+@SpringBootTest
 @Import(TestcontainersConfiguration::class, RecordingNotificationOutputConfiguration::class)
 @ApplyExtension(SpringExtension::class)
 class FirstSaleNotificationDispatcherTest(
@@ -41,7 +41,7 @@ class FirstSaleNotificationDispatcherTest(
     val today = LocalDate.now(KST).toString()
 
     fun reset() {
-        jdbcTemplate.execute("TRUNCATE first_sale_notification, revenue, revenue_claim")
+        jdbcTemplate.execute("TRUNCATE first_sale_notification, revenue")
         recordingNotificationOutput.clear()
     }
 
@@ -56,9 +56,9 @@ class FirstSaleNotificationDispatcherTest(
         val revenueId = checkNotNull(
             jdbcTemplate.queryForObject(
                 """
-                INSERT INTO revenue (business_id, revenue_type, source, source_txn_id, amount,
+                INSERT INTO revenue (business_id, revenue_type, source, source_txn_id, status, amount,
                                      transacted_at, business_date, raw_payload, received_at)
-                VALUES (?, 'CARD', 'SHINHAN', ?, 15000, ?::timestamptz, ?::date, '{}'::jsonb, clock_timestamp())
+                VALUES (?, 'CARD', 'SHINHAN', ?, 'APPROVED', 15000, ?::timestamptz, ?::date, '{}'::jsonb, clock_timestamp())
                 RETURNING id
                 """.trimIndent(),
                 Long::class.java,
@@ -111,12 +111,16 @@ class FirstSaleNotificationDispatcherTest(
 
         `when`("리스너가 출력하지 못한 행이 남아 있으면") {
             reset()
-            insertPendingWithoutEvent(1002)
+            val id = insertPendingWithoutEvent(1002)
             firstSaleNotificationDispatcher.dispatchPending()
 
             then("주기 조회가 출력한다") {
                 recordingNotificationOutput.messages() shouldHaveSize 1
                 printedAt(1002).shouldNotBeNull()
+            }
+
+            then("알림 대기 행의 id를 멱등 키로 넘긴다") {
+                recordingNotificationOutput.idempotencyKeys() shouldContainExactly listOf(id.toString())
             }
         }
 

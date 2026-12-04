@@ -6,7 +6,7 @@ spring:
     property-naming-strategy: SNAKE_CASE
   datasource:
     hikari:
-      # DB 연결 예산(docs/03 D-02). 적재 트랜잭션이 최대 8개(revenue.ingest.max-concurrent-writes)를 쓰고, 남은 2개를
+      # DB 연결 예산(docs/DESIGN_DECISIONS.md D-02). 적재 트랜잭션이 최대 8개(revenue.ingest.max-concurrent-writes)를 쓰고, 남은 2개를
       # 배경 작업(입금예정일 보강, 알림 주기 조회, 커밋 직후 알림 출력)이 나눠 쓴다. 기본값과 같지만 예산을 드러내려고 적는다.
       maximum-pool-size: 10
   task:
@@ -22,12 +22,22 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          # 입금예정일 보강이 바꾼 엔티티를 UPDATE 하나씩이 아니라 묶어서 보낸다.
+          batch_size: 100
+        order_updates: true
 
 management:
   endpoints:
     web:
       exposure:
         include: health,prometheus
+
+scheduling:
+  # 주기 작업(알림 주기 조회, 입금예정일 보강) 전체를 켜고 끄는 스위치. 테스트에서는 끈다(src/test/resources/config/application.yaml).
+  enabled: true
 
 notification:
   dispatcher:
@@ -41,7 +51,7 @@ revenue:
 
 deposit:
   enrichment:
-    # 입금예정일 보강 스케줄러(docs/03 D-01). 테스트에서는 src/test/resources/config/application.yaml에서 끈다.
+    # 입금예정일 보강 스케줄러(docs/DESIGN_DECISIONS.md D-01). 이 스케줄러만 따로 끌 때는 enabled를 false로 둔다.
     enabled: true
     poll-interval: PT1S
     batch-size: 1000

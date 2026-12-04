@@ -1,6 +1,6 @@
 package com.assignment.revenue
 
-import com.assignment.revenue.config.KST
+import com.assignment.revenue.common.KST
 import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan
 import org.springframework.boot.runApplication

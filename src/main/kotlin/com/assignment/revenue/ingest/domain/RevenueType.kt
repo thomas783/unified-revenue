@@ -1,4 +1,0 @@
-package com.assignment.revenue.ingest.domain
-
-/** 매출 종류. 관측성의 "채널" 단위이기도 하다(docs/02 S-16). */
-enum class RevenueType { CARD, DELIVERY_APP, ONLINE_SHOPPING }

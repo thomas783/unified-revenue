@@ -1,0 +1,122 @@
+package com.assignment.revenue.revenue.application.deposit
+
+import com.assignment.revenue.support.TestcontainersConfiguration
+import io.kotest.core.extensions.ApplyExtension
+import io.kotest.core.spec.style.BehaviorSpec
+import io.kotest.extensions.spring.SpringExtension
+import io.kotest.matchers.shouldBe
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.context.annotation.Import
+import org.springframework.jdbc.core.JdbcTemplate
+import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+
+// 묶음을 작게 두어, 여러 스레드가 행을 나눠 가져가는 상황을 만든다.
+@SpringBootTest(properties = ["deposit.enrichment.batch-size=50"])
+@Import(TestcontainersConfiguration::class)
+@ApplyExtension(SpringExtension::class)
+class DepositDateEnricherTest(
+    private val depositDateEnricher: DepositDateEnricher,
+    private val jdbcTemplate: JdbcTemplate,
+) : BehaviorSpec({
+
+    fun reset() {
+        jdbcTemplate.execute("TRUNCATE first_sale_notification, revenue")
+    }
+
+    fun insert(sourceTxnId: String, businessDate: String, status: String = "APPROVED"): Long =
+        checkNotNull(
+            jdbcTemplate.queryForObject(
+                """
+                INSERT INTO revenue (business_id, revenue_type, source, source_txn_id, status, amount,
+                                     transacted_at, business_date, raw_payload, received_at)
+                VALUES (1001, 'CARD', 'SHINHAN', ?, ?, 15000, ?::timestamptz, ?::date, '{}'::jsonb, clock_timestamp())
+                RETURNING id
+                """.trimIndent(),
+                Long::class.java,
+                sourceTxnId,
+                status,
+                "${businessDate}T10:00:00+09:00",
+                businessDate,
+            ),
+        )
+
+    fun deposit(id: Long): Map<String, Any?> = jdbcTemplate.queryForMap(
+        """
+        SELECT deposit_status, deposit_date::text AS deposit_date, deposit_attempts,
+               deposit_calculated_at IS NOT NULL AS calculated
+        FROM revenue WHERE id = ?
+        """.trimIndent(),
+        id,
+    )
+
+    given("입금예정일이 비어 있는 매출과 취소가 있을 때") {
+
+        `when`("보강을 한 묶음 돌리면") {
+            reset()
+            val friday = insert("D1", "2026-11-27")
+            val christmasEve = insert("D2", "2026-12-24")
+            val yearEnd = insert("D3", "2026-12-30")
+            val needs2028 = insert("D4", "2027-12-30")
+            val cancel = insert("D1", "2026-11-27", status = "CANCELED")
+            depositDateEnricher.enrichBatch()
+
+            then("business_date 다음 날부터 주말과 공휴일을 빼고 두 번째 영업일을 채운다") {
+                deposit(friday) shouldBe
+                    mapOf("deposit_status" to "DONE", "deposit_date" to "2026-12-01", "deposit_attempts" to 1, "calculated" to true)
+                deposit(christmasEve)["deposit_date"] shouldBe "2026-12-29"
+                deposit(yearEnd)["deposit_date"] shouldBe "2027-01-04"
+            }
+
+            then("취소도 같은 규칙으로 차감 예정일을 채운다") {
+                deposit(cancel)["deposit_date"] shouldBe "2026-12-01"
+            }
+
+            then("공휴일이 적재되지 않은 연도도 기다리지 않고 주말만 빼고 채운다") {
+                deposit(needs2028)["deposit_date"] shouldBe "2028-01-03"
+            }
+        }
+
+        `when`("여러 스레드가 동시에 보강하면") {
+            reset()
+            repeat(300) { insert("C$it", "2026-11-27") }
+            val threads = 4
+            val start = CountDownLatch(1)
+            val executor = Executors.newFixedThreadPool(threads)
+            var processed = 0
+            try {
+                val futures = (1..threads).map {
+                    executor.submit(
+                        Callable {
+                            start.await()
+                            var processed = 0
+                            var rounds = 0
+                            while (rounds++ < 100) {
+                                val count = depositDateEnricher.enrichBatch()
+                                if (count == 0) break
+                                processed += count
+                            }
+                            processed
+                        },
+                    )
+                }
+                start.countDown()
+                processed = futures.sumOf { it.get() }
+            } finally {
+                executor.shutdown()
+            }
+            val summary = jdbcTemplate.queryForMap(
+                "SELECT count(*) FILTER (WHERE deposit_status = 'DONE') AS done, max(deposit_attempts) AS max_attempts FROM revenue",
+            )
+
+            then("행을 나눠 가져가 모든 행을 한 번씩만 계산한다") {
+                // 같은 행을 두 스레드가 처리하면 처리한 행 수의 합이 300을 넘는다. 엔티티는 읽은 시도 횟수에 1을 더해 쓰므로
+                // 겹쳐 처리해도 횟수가 1로 남을 수 있어, 횟수만으로는 겹친 처리를 잡지 못한다.
+                processed shouldBe 300
+                summary["done"] shouldBe 300L
+                summary["max_attempts"] shouldBe 1
+            }
+        }
+    }
+})

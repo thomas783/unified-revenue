@@ -1,8 +1,8 @@
 package com.assignment.revenue.support
 
-import com.assignment.revenue.ingest.domain.ChannelDetail
-import com.assignment.revenue.ingest.domain.RecordStatus
-import com.assignment.revenue.ingest.domain.RevenueRecord
+import com.assignment.revenue.revenue.domain.ChannelDetail
+import com.assignment.revenue.revenue.domain.RecordStatus
+import com.assignment.revenue.revenue.domain.RevenueRecord
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.ObjectNode
 import java.time.LocalDate

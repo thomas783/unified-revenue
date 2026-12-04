@@ -1,5 +1,4 @@
-# 테스트에서는 입금예정일 보강 스케줄러를 끈다. 주기 작업이 테스트가 만든 행을 동시에 바꾸지 않게 하려는 것이다.
-# 보강 동작은 DepositDateEnricherTest가 직접 호출해 시험한다.
-deposit:
-  enrichment:
-    enabled: false
+# 테스트에서는 주기 작업(@Scheduled)을 모두 끈다. 주기 작업이 테스트가 만든 행을 동시에 바꾸지 않게 하려는 것이다.
+# 주기 작업의 동작은 테스트가 그 메서드(DepositDateEnricher, FirstSaleNotificationDispatcher.dispatchPending)를 직접 호출해 시험한다.
+scheduling:
+  enabled: false
