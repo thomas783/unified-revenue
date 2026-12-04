@@ -4,6 +4,11 @@ spring:
   jackson:
     # API 응답과 알림 대기 행 payload의 JSON 키를 요청 형식(§2)과 같은 snake_case로 맞춘다.
     property-naming-strategy: SNAKE_CASE
+  task:
+    scheduling:
+      pool:
+        # 알림 출력의 주기 조회와 입금예정일 보강이 서로 기다리지 않게 스레드를 둘 둔다.
+        size: 2
   jpa:
     open-in-view: false
     hibernate:
@@ -24,3 +29,12 @@ revenue:
   ingest:
     # 적재 트랜잭션의 동시 실행 상한. DB 연결 풀(기본 10)보다 작게 두어 알림 출력 같은 배경 작업이 쓸 연결을 남긴다.
     max-concurrent-writes: 8
+
+deposit:
+  enrichment:
+    # 입금예정일 보강 스케줄러(docs/03 D-01). 테스트에서는 src/test/resources/config/application.yaml에서 끈다.
+    enabled: true
+    poll-interval: PT1S
+    batch-size: 1000
+    # 과제 §4 "DB 저장에 많은 시간이 걸림"을 재현하는 묶음마다의 지연
+    simulated-delay: PT0S
