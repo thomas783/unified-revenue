@@ -17,10 +17,9 @@ com.assignment.revenue
 │   │   │   ├── channel/  revenue_type별 채널 필드 전략(card, deliveryapp, onlineshopping)
 │   │   │   └── dto/      처리 결과(IngestResult, ParseResult, RecordOutcome, ChannelFieldsResult, StoredApproval)
 │   │   └── deposit/      주기 작업(DepositDateScheduler), 묶음 처리(DepositDateEnricher), 설정
-│   ├── domain/           RevenueRecord, RecordKey, RevenueRowKey, RecordStatus, RevenueType, ChannelDetail,
-│   │                     DepositStatus, 영업일 달력(BusinessDayCalendar)
+│   ├── domain/           RevenueRecord, RecordKey, RevenueRowKey, RecordStatus, RevenueType, ChannelDetail, DepositStatus
 │   └── persistence/      revenue 매핑(RevenueEntity, 승인 행과 취소 행을 status로 구분), 적재 SQL(RevenueIngestRepository),
-│                         보강 대상을 잠그는 리포지토리(DepositTargetRepository), 공휴일 엔티티와 리포지토리
+│                         보강 대상을 잠그는 리포지토리(DepositTargetRepository)
 ├── notification/         첫 매출 알림
 │   ├── application/      알림 대기 행 생성(FirstSaleNotificationEnqueuer), 커밋 이벤트(FirstSaleNotificationsEnqueuedEvent),
 │   │                     커밋 직후 출력과 주기 조회(FirstSaleNotificationDispatcher),
@@ -29,6 +28,9 @@ com.assignment.revenue
 │   └── persistence/      아웃박스 엔티티, 잠금과 출력 기록(FirstSaleNotificationRepository),
 │       │                 알림 대기 행 넣기 SQL(FirstSaleNotificationInsertRepository)
 │       └── dto/          알림 대기 행(NotificationRow)
+├── calendar/             영업일 달력
+│   ├── domain/           주말과 공휴일을 뺀 영업일 계산(BusinessDayCalendar)
+│   └── persistence/      공휴일 엔티티와 리포지토리(HolidayEntity, HolidayRepository)
 ├── business/             사업장 엔티티와 리포지토리(알림의 상호명)
 ├── common/               여러 기능이 함께 쓰는 상수: 시간대(KST), 지표 이름과 태그 키(MetricNames, MetricTags)
 └── config/               스프링 설정: Clock, 비동기 실행, 주기 작업 스위치, 동시 실행 제한
@@ -37,15 +39,17 @@ com.assignment.revenue
 패키지 사이의 의존은 한 방향입니다.
 
 ```
-notification ──▶ revenue ──▶ common ◀── config
-     │                         ▲
-     ├─────────────────────────┘
+notification ──▶ revenue ──▶ calendar
+     │              │
+     │              ▼
+     ├─────────▶ common ◀── config
      ▼
   business
 ```
 
-- `revenue`는 매출 레코드(`RevenueRecord`)와 `revenue` 테이블 매핑, 그리고 이 데이터를 다루는 두 유스케이스인 적재(`application/ingest`)와 입금예정일 보강(`application/deposit`)을 함께 둡니다. `common` 말고는 다른 패키지에 의존하지 않고, `notification`을 모릅니다.
+- `revenue`는 매출 레코드(`RevenueRecord`)와 `revenue` 테이블 매핑, 그리고 이 데이터를 다루는 두 유스케이스인 적재(`application/ingest`)와 입금예정일 보강(`application/deposit`)을 함께 둡니다. `calendar`와 `common` 말고는 다른 패키지에 의존하지 않고, `notification`을 모릅니다.
 - `notification`이 `revenue`에 의존하는 것은 알림이 매출 타입(`RevenueRecord`, `RevenueType`)과 매출 행 엔티티(`RevenueEntity`)를 읽고, 적재가 발행하는 `ApprovalsStoredEvent`를 받기 때문입니다. 적재는 새로 저장한 승인을 이 이벤트로 알릴 뿐, 누가 받는지 모릅니다. 알림 대기 행을 고르고 넣는 일은 `notification`의 `FirstSaleNotificationEnqueuer`가 합니다. 적재가 알림 쪽을 직접 부르지 않고 이벤트를 쓰는 이유는 [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) D-02에 있습니다.
+- `calendar`는 공휴일 참조 데이터와 영업일 계산을 둡니다. 공휴일은 매출 데이터가 아니고, 연도마다 적재하는 생애 주기도 따로이므로 매출과 떼어 둡니다(공휴일 API 주기 수집도 후속 작업으로 여기에 들어옵니다). 지금은 입금예정일 보강만 쓰고, 다른 패키지에 의존하지 않습니다.
 - 모든 기능은 `common`의 상수(시간대, 지표 이름)와 `config`가 등록한 `Clock`을 쓸 수 있습니다. `common`은 다른 패키지에 의존하지 않습니다.
 
 ## 핵심 흐름

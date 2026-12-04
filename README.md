@@ -176,6 +176,7 @@ k6를 설치하지 않고 Docker 이미지로 실행합니다. 스크립트는 �
     │   │   ├── application/ingest/   # 적재: 검증, 채널별 전략, 저장과 재시도
     │   │   └── application/deposit/  # 입금예정일 보강
     │   ├── notification/      # 첫 매출 알림 대기 행 생성과 출력: application, domain, persistence
+    │   ├── calendar/          # 영업일 달력: 공휴일 엔티티·리포지토리와 영업일 계산
     │   ├── business/          # 사업장(상호명) 엔티티와 리포지토리
     │   ├── common/            # 공용 상수: 시간대(KST), 지표 이름과 태그 키
     │   └── config/            # 스프링 설정: Clock, 스케줄링, 비동기 실행, 동시 실행 제한

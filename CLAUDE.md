@@ -26,7 +26,7 @@ JDK 21을 씁니다. Gradle 툴체인이 21로 고정되어 있고, Docker가 �
 
 ### 패키지와 의존 방향
 
-기능 패키지는 `revenue`(매출 레코드와 테이블 매핑, 그리고 그 유스케이스인 적재 API와 입금예정일 보강), `notification`(첫 매출 알림), `business`(사업장)입니다. 그 밖에 공용 상수(시간대, 지표 이름)를 두는 `common`과 스프링 설정을 두는 `config`가 있고, `common`은 다른 패키지에 의존하지 않습니다. 의존은 한 방향으로만 흐릅니다. `notification`은 `revenue`, `business`, `common`에, `revenue`는 `common`에, `config`는 `common`에 의존합니다. `revenue`는 `notification`을 모르고, 새로 저장한 승인을 트랜잭션 안의 동기 이벤트(`ApprovalsStoredEvent`)로 알릴 뿐입니다([D-02](docs/DESIGN_DECISIONS.md)). 순환 의존은 허용하지 않습니다. 두 기능이 서로를 필요로 하면 함께 쓰는 타입을 더 아래 패키지로 내리거나, 아래 기능이 이벤트를 발행하고 위 기능이 받게 해 방향을 뒤집습니다(예: `revenue`의 `ApprovalsStoredEvent`를 `notification`이 받음). 구체 구조와 흐름은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)에 있습니다.
+기능 패키지는 `revenue`(매출 레코드와 테이블 매핑, 그리고 그 유스케이스인 적재 API와 입금예정일 보강), `notification`(첫 매출 알림), `calendar`(공휴일과 영업일 계산), `business`(사업장)입니다. 그 밖에 공용 상수(시간대, 지표 이름)를 두는 `common`과 스프링 설정을 두는 `config`가 있고, `common`은 다른 패키지에 의존하지 않습니다. 의존은 한 방향으로만 흐릅니다. `notification`은 `revenue`, `business`, `common`에, `revenue`는 `calendar`와 `common`에, `config`는 `common`에 의존하고, `calendar`는 다른 패키지에 의존하지 않습니다. `revenue`는 `notification`을 모르고, 새로 저장한 승인을 트랜잭션 안의 동기 이벤트(`ApprovalsStoredEvent`)로 알릴 뿐입니다([D-02](docs/DESIGN_DECISIONS.md)). 순환 의존은 허용하지 않습니다. 두 기능이 서로를 필요로 하면 함께 쓰는 타입을 더 아래 패키지로 내리거나, 아래 기능이 이벤트를 발행하고 위 기능이 받게 해 방향을 뒤집습니다(예: `revenue`의 `ApprovalsStoredEvent`를 `notification`이 받음). 구체 구조와 흐름은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)에 있습니다.
 
 기능 패키지 안은 역할에 따라 `api`(컨트롤러, 예외 처리기), `application`(서비스, 입력 검증, 이벤트, 예외), `domain`(도메인 타입), `persistence`(엔티티, 리포지토리)로 나눕니다. 유스케이스가 여럿인 기능은 `application` 아래를 유스케이스마다 나눕니다(예: `revenue/application/ingest`, `revenue/application/deposit`). 파일이 몇 개뿐인 패키지는 나누지 않습니다.
 
