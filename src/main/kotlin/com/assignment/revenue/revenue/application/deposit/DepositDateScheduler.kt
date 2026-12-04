@@ -16,20 +16,19 @@ class DepositDateScheduler(
     @Scheduled(fixedDelayString = "\${deposit.enrichment.poll-interval}")
     fun enrichPending() {
         if (!depositEnrichmentProperties.enabled) return
-        var processed = 0
-        try {
-            for (round in 1..MAX_ROUNDS) {
-                val count = depositDateEnricher.enrichBatch()
-                processed += count
-                if (count < depositEnrichmentProperties.batchSize) break
-            }
-        } catch (e: Exception) {
-            // 처리하지 못한 행은 PENDING으로 남으므로 다음 주기에 다시 시도한다.
-            log.warn("Deposit date enrichment failed", e)
-        }
+        // 묶음이 가득 차 있으면 다음 묶음을 처리한다. 덜 찬 묶음이나 실패(null)에서 멈추고, 그때까지 처리한 행 수를 더한다.
+        val processed = generateSequence(::enrichBatchOrNull) { previous ->
+            if (previous < depositEnrichmentProperties.batchSize) null else enrichBatchOrNull()
+        }.take(MAX_ROUNDS).sum()
         // 처리한 행이 있을 때만 남긴다.
         if (processed > 0) log.info("Enriched deposit dates: rows={}", processed)
     }
+
+    /** 묶음 하나를 처리한 행 수. 실패하면 null이다. 처리하지 못한 행은 PENDING으로 남으므로 다음 주기에 다시 시도한다. */
+    private fun enrichBatchOrNull(): Int? =
+        runCatching { depositDateEnricher.enrichBatch() }
+            .onFailure { log.warn("Deposit date enrichment failed", it) }
+            .getOrNull()
 
     companion object {
         private const val MAX_ROUNDS = 100
