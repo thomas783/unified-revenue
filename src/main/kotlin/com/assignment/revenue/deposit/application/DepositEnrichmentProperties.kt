@@ -6,7 +6,7 @@ import java.time.Duration
 /** 입금예정일 보강 스케줄러 설정(docs/03 D-01). */
 @ConfigurationProperties("deposit.enrichment")
 data class DepositEnrichmentProperties(
-    /** 주기 작업을 돌릴지. 테스트에서는 끈다. */
+    /** 이 스케줄러만 끄는 스위치. 테스트는 scheduling.enabled로 주기 작업을 모두 끄므로 이 값과 상관없다. */
     val enabled: Boolean,
     /** 한 트랜잭션에서 처리하는 행 수. 배경 작업이 연결을 오래 쥐지 않게 제한한다. */
     val batchSize: Int,

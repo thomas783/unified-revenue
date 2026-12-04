@@ -25,8 +25,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.seconds
 
-// 주기 조회가 끼어들지 않도록 간격을 늘려, 커밋 직후 출력과 주기 조회를 따로 시험한다.
-@SpringBootTest(properties = ["notification.dispatcher.poll-interval=PT1H"])
+// 테스트에서는 주기 작업이 꺼져 있으므로(src/test/resources/config/application.yaml), 커밋 직후 출력과 주기 조회를 따로 시험한다.
+@SpringBootTest
 @Import(TestcontainersConfiguration::class, RecordingNotificationOutputConfiguration::class)
 @ApplyExtension(SpringExtension::class)
 class FirstSaleNotificationDispatcherTest(
