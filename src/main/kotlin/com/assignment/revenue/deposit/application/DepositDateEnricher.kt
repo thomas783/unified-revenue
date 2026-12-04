@@ -44,7 +44,12 @@ class DepositDateEnricher(
         val calendar = BusinessDayCalendar(holidays, loadedYears(holidays))
         val calculatedAt = OffsetDateTime.now(clock)
         val results = targets.map { target ->
-            calendar.plusBusinessDays(target.businessDate, DEPOSIT_BUSINESS_DAYS).also { target.recordDepositDate(it, calculatedAt) }
+            calendar.plusBusinessDays(target.businessDate, DEPOSIT_BUSINESS_DAYS).also { result ->
+                when (result) {
+                    is DepositDateResult.Calculated -> target.recordDepositDate(result.depositDate, calculatedAt)
+                    is DepositDateResult.WaitingCalendar -> target.recordWaitingCalendar(result.year)
+                }
+            }
         }
         // 바뀐 엔티티는 커밋할 때 배치 UPDATE로 반영된다. 그 전에 지연을 넣어 느린 저장을 재현한다.
         val delay = depositEnrichmentProperties.simulatedDelay

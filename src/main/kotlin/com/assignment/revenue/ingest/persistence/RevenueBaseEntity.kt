@@ -1,6 +1,5 @@
 package com.assignment.revenue.ingest.persistence
 
-import com.assignment.revenue.deposit.domain.DepositDateResult
 import com.assignment.revenue.deposit.domain.DepositStatus
 import com.assignment.revenue.ingest.domain.RevenueType
 import jakarta.persistence.Column
@@ -93,21 +92,20 @@ abstract class RevenueBaseEntity {
     var depositCalculatedAt: OffsetDateTime? = null
         protected set
 
-    /** 입금예정일 계산 결과를 기록한다. 공휴일이 없는 연도에 닿았으면 그 연도를 기다리는 상태로 둔다(docs/ERD.md E-11). */
-    fun recordDepositDate(result: DepositDateResult, calculatedAt: OffsetDateTime) {
+    /** 계산한 입금예정일을 기록한다. */
+    fun recordDepositDate(depositDate: LocalDate, calculatedAt: OffsetDateTime) {
         depositAttempts += 1
-        when (result) {
-            is DepositDateResult.Calculated -> {
-                depositStatus = DepositStatus.DONE
-                depositDate = result.depositDate
-                depositWaitingYear = null
-                depositCalculatedAt = calculatedAt
-            }
-            is DepositDateResult.WaitingCalendar -> {
-                depositStatus = DepositStatus.WAITING_CALENDAR
-                depositWaitingYear = result.year
-            }
-        }
+        depositStatus = DepositStatus.DONE
+        this.depositDate = depositDate
+        depositWaitingYear = null
+        depositCalculatedAt = calculatedAt
+    }
+
+    /** 공휴일 데이터가 없는 연도에 닿아 계산하지 못했으므로, 그 연도의 공휴일이 들어올 때까지 기다리게 둔다(docs/ERD.md E-11). */
+    fun recordWaitingCalendar(year: Int) {
+        depositAttempts += 1
+        depositStatus = DepositStatus.WAITING_CALENDAR
+        depositWaitingYear = year
     }
 
     /** 기다리던 연도의 공휴일이 들어왔으므로 다시 계산하도록 되돌린다. */
