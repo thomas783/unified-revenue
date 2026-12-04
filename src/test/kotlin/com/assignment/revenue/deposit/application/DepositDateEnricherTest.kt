@@ -1,6 +1,5 @@
 package com.assignment.revenue.deposit.application
 
-import com.assignment.revenue.deposit.persistence.DepositTable
 import com.assignment.revenue.support.TestcontainersConfiguration
 import io.kotest.core.extensions.ApplyExtension
 import io.kotest.core.spec.style.BehaviorSpec
@@ -23,33 +22,31 @@ class DepositDateEnricherTest(
 ) : BehaviorSpec({
 
     fun reset() {
-        jdbcTemplate.execute("TRUNCATE first_sale_notification, revenue, revenue_claim")
+        jdbcTemplate.execute("TRUNCATE first_sale_notification, revenue")
     }
 
-    fun insert(table: DepositTable, sourceTxnId: String, businessDate: String): Long {
-        val claimColumn = if (table == DepositTable.REVENUE_CLAIM) "claim_type, " else ""
-        val claimValue = if (table == DepositTable.REVENUE_CLAIM) "'CANCEL', " else ""
-        return checkNotNull(
+    fun insert(sourceTxnId: String, businessDate: String, status: String = "APPROVED"): Long =
+        checkNotNull(
             jdbcTemplate.queryForObject(
                 """
-                INSERT INTO ${table.tableName} (${claimColumn}business_id, revenue_type, source, source_txn_id, amount,
-                                                transacted_at, business_date, raw_payload, received_at)
-                VALUES (${claimValue}1001, 'CARD', 'SHINHAN', ?, 15000, ?::timestamptz, ?::date, '{}'::jsonb, clock_timestamp())
+                INSERT INTO revenue (business_id, revenue_type, source, source_txn_id, status, amount,
+                                     transacted_at, business_date, raw_payload, received_at)
+                VALUES (1001, 'CARD', 'SHINHAN', ?, ?, 15000, ?::timestamptz, ?::date, '{}'::jsonb, clock_timestamp())
                 RETURNING id
                 """.trimIndent(),
                 Long::class.java,
                 sourceTxnId,
+                status,
                 "${businessDate}T10:00:00+09:00",
                 businessDate,
             ),
         )
-    }
 
-    fun deposit(table: DepositTable, id: Long): Map<String, Any?> = jdbcTemplate.queryForMap(
+    fun deposit(id: Long): Map<String, Any?> = jdbcTemplate.queryForMap(
         """
         SELECT deposit_status, deposit_date::text AS deposit_date, deposit_waiting_year, deposit_attempts,
                deposit_calculated_at IS NOT NULL AS calculated
-        FROM ${table.tableName} WHERE id = ?
+        FROM revenue WHERE id = ?
         """.trimIndent(),
         id,
     )
@@ -58,42 +55,41 @@ class DepositDateEnricherTest(
 
         `when`("보강을 한 묶음 돌리면") {
             reset()
-            val friday = insert(DepositTable.REVENUE, "D1", "2026-11-27")
-            val christmasEve = insert(DepositTable.REVENUE, "D2", "2026-12-24")
-            val yearEnd = insert(DepositTable.REVENUE, "D3", "2026-12-30")
-            val needs2028 = insert(DepositTable.REVENUE, "D4", "2027-12-30")
-            val cancel = insert(DepositTable.REVENUE_CLAIM, "D1", "2026-11-27")
-            depositDateEnricher.enrichBatch(DepositTable.REVENUE)
-            depositDateEnricher.enrichBatch(DepositTable.REVENUE_CLAIM)
+            val friday = insert("D1", "2026-11-27")
+            val christmasEve = insert("D2", "2026-12-24")
+            val yearEnd = insert("D3", "2026-12-30")
+            val needs2028 = insert("D4", "2027-12-30")
+            val cancel = insert("D1", "2026-11-27", status = "CANCELED")
+            depositDateEnricher.enrichBatch()
 
             then("business_date 다음 날부터 주말과 공휴일을 빼고 두 번째 영업일을 채운다") {
-                deposit(DepositTable.REVENUE, friday) shouldBe
+                deposit(friday) shouldBe
                     mapOf("deposit_status" to "DONE", "deposit_date" to "2026-12-01", "deposit_waiting_year" to null, "deposit_attempts" to 1, "calculated" to true)
-                deposit(DepositTable.REVENUE, christmasEve)["deposit_date"] shouldBe "2026-12-29"
-                deposit(DepositTable.REVENUE, yearEnd)["deposit_date"] shouldBe "2027-01-04"
+                deposit(christmasEve)["deposit_date"] shouldBe "2026-12-29"
+                deposit(yearEnd)["deposit_date"] shouldBe "2027-01-04"
             }
 
             then("취소도 같은 규칙으로 차감 예정일을 채운다") {
-                deposit(DepositTable.REVENUE_CLAIM, cancel)["deposit_date"] shouldBe "2026-12-01"
+                deposit(cancel)["deposit_date"] shouldBe "2026-12-01"
             }
 
             then("공휴일이 적재되지 않은 연도에 닿으면 WAITING_CALENDAR와 그 연도를 남긴다") {
-                deposit(DepositTable.REVENUE, needs2028) shouldBe
+                deposit(needs2028) shouldBe
                     mapOf("deposit_status" to "WAITING_CALENDAR", "deposit_date" to null, "deposit_waiting_year" to 2028, "deposit_attempts" to 1, "calculated" to false)
             }
         }
 
         `when`("기다리던 연도의 공휴일이 들어온 뒤 다시 돌리면") {
             reset()
-            val needs2028 = insert(DepositTable.REVENUE, "W1", "2027-12-30")
-            depositDateEnricher.enrichBatch(DepositTable.REVENUE)
+            val needs2028 = insert("W1", "2027-12-30")
+            depositDateEnricher.enrichBatch()
             val requeued = try {
                 jdbcTemplate.update("INSERT INTO holiday (holiday_date, name) VALUES ('2028-01-01', '1월 1일')")
-                depositDateEnricher.requeueWaiting(DepositTable.REVENUE).also { depositDateEnricher.enrichBatch(DepositTable.REVENUE) }
+                depositDateEnricher.requeueWaiting().also { depositDateEnricher.enrichBatch() }
             } finally {
                 jdbcTemplate.update("DELETE FROM holiday WHERE holiday_date = '2028-01-01'")
             }
-            val after = deposit(DepositTable.REVENUE, needs2028)
+            val after = deposit(needs2028)
 
             then("대기 행을 PENDING으로 되돌려 계산한다") {
                 requeued shouldBe 1
@@ -105,7 +101,7 @@ class DepositDateEnricherTest(
 
         `when`("여러 스레드가 동시에 보강하면") {
             reset()
-            repeat(300) { insert(DepositTable.REVENUE, "C$it", "2026-11-27") }
+            repeat(300) { insert("C$it", "2026-11-27") }
             val threads = 4
             val start = CountDownLatch(1)
             val executor = Executors.newFixedThreadPool(threads)
@@ -118,7 +114,7 @@ class DepositDateEnricherTest(
                             var processed = 0
                             var rounds = 0
                             while (rounds++ < 100) {
-                                val count = depositDateEnricher.enrichBatch(DepositTable.REVENUE)
+                                val count = depositDateEnricher.enrichBatch()
                                 if (count == 0) break
                                 processed += count
                             }

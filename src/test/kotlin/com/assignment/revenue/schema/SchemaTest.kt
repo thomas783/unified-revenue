@@ -26,31 +26,20 @@ class SchemaTest(
 ) : BehaviorSpec({
 
     fun clearTransactionalTables() {
-        jdbcTemplate.execute("TRUNCATE first_sale_notification, revenue, revenue_claim")
+        jdbcTemplate.execute("TRUNCATE first_sale_notification, revenue")
     }
 
-    fun insertRevenue(source: String, sourceTxnId: String): Int =
+    fun insertRevenue(source: String, sourceTxnId: String, status: String = "APPROVED"): Int =
         jdbcTemplate.update(
             """
-            INSERT INTO revenue (business_id, revenue_type, source, source_txn_id, amount,
+            INSERT INTO revenue (business_id, revenue_type, source, source_txn_id, status, amount,
                                  transacted_at, business_date, raw_payload, received_at)
-            VALUES (1001, 'CARD', ?, ?, 15000, '2026-11-27T09:14:05+09:00', '2026-11-27', '{}'::jsonb, clock_timestamp())
-            ON CONFLICT (source, source_txn_id) DO NOTHING
+            VALUES (1001, 'CARD', ?, ?, ?, 15000, '2026-11-27T09:14:05+09:00', '2026-11-27', '{}'::jsonb, clock_timestamp())
+            ON CONFLICT (source, source_txn_id, status) DO NOTHING
             """.trimIndent(),
             source,
             sourceTxnId,
-        )
-
-    fun insertClaim(source: String, sourceTxnId: String): Int =
-        jdbcTemplate.update(
-            """
-            INSERT INTO revenue_claim (claim_type, business_id, revenue_type, source, source_txn_id, amount,
-                                       transacted_at, business_date, raw_payload, received_at)
-            VALUES ('CANCEL', 1001, 'CARD', ?, ?, 15000, '2026-11-27T10:00:00+09:00', '2026-11-27', '{}'::jsonb, clock_timestamp())
-            ON CONFLICT (source, source_txn_id, claim_type) DO NOTHING
-            """.trimIndent(),
-            source,
-            sourceTxnId,
+            status,
         )
 
     fun insertNotification(revenueId: Long): Int =
@@ -70,11 +59,12 @@ class SchemaTest(
                 "SELECT version, script, success FROM flyway_schema_history ORDER BY installed_rank",
             )
 
-            then("V1~V3와 샘플 사업장 시드가 모두 성공으로 적용되어 있다") {
+            then("V1~V4와 샘플 사업장 시드가 모두 성공으로 적용되어 있다") {
                 history.map { it["script"] } shouldContainExactly listOf(
                     "V1__create_schema.sql",
                     "V2__insert_holidays_2026_2027.sql",
                     "V3__rename_business_id_to_id.sql",
+                    "V4__merge_claims_into_revenue.sql",
                     "R__sample_business.sql",
                 )
                 history.map { it["success"] }.toSet() shouldBe setOf(true)
@@ -122,9 +112,13 @@ class SchemaTest(
 
         `when`("같은 키의 승인과 취소를 넣으면") {
             clearTransactionalTables()
-            val results = listOf(insertRevenue("KB", "50002"), insertClaim("KB", "50002"), insertClaim("KB", "50002"))
+            val results = listOf(
+                insertRevenue("KB", "50002"),
+                insertRevenue("KB", "50002", status = "CANCELED"),
+                insertRevenue("KB", "50002", status = "CANCELED"),
+            )
 
-            then("승인과 취소는 각자 테이블에 한 번씩만 들어간다") {
+            then("승인과 취소는 status가 다른 행으로 한 번씩만 들어간다") {
                 results shouldContainExactly listOf(1, 1, 0)
             }
         }
@@ -148,21 +142,21 @@ class SchemaTest(
                 shouldThrow<DataIntegrityViolationException> {
                     jdbcTemplate.update(
                         """
-                        INSERT INTO revenue (business_id, revenue_type, source, source_txn_id, amount,
+                        INSERT INTO revenue (business_id, revenue_type, source, source_txn_id, status, amount,
                                              transacted_at, business_date, raw_payload, received_at)
-                        VALUES (1001, 'UNKNOWN', 'SHINHAN', 'X1', 1000, now(), '2026-11-27', '{}'::jsonb, now())
+                        VALUES (1001, 'UNKNOWN', 'SHINHAN', 'X1', 'APPROVED', 1000, now(), '2026-11-27', '{}'::jsonb, now())
                         """.trimIndent(),
                     )
                 }
             }
 
-            then("claim_type은 CANCEL만 받는다") {
+            then("status는 APPROVED와 CANCELED만 받는다") {
                 shouldThrow<DataIntegrityViolationException> {
                     jdbcTemplate.update(
                         """
-                        INSERT INTO revenue_claim (claim_type, business_id, revenue_type, source, source_txn_id, amount,
-                                                   transacted_at, business_date, raw_payload, received_at)
-                        VALUES ('REFUND', 1001, 'CARD', 'SHINHAN', 'X1', 1000, now(), '2026-11-27', '{}'::jsonb, now())
+                        INSERT INTO revenue (business_id, revenue_type, source, source_txn_id, status, amount,
+                                             transacted_at, business_date, raw_payload, received_at)
+                        VALUES (1001, 'CARD', 'SHINHAN', 'X1', 'REFUND', 1000, now(), '2026-11-27', '{}'::jsonb, now())
                         """.trimIndent(),
                     )
                 }
@@ -199,8 +193,6 @@ class SchemaTest(
                 indexes.keys shouldContainAll listOf(
                     "ix_revenue_deposit_pending",
                     "ix_revenue_deposit_waiting_calendar",
-                    "ix_revenue_claim_deposit_pending",
-                    "ix_revenue_claim_deposit_waiting_calendar",
                     "ix_first_sale_unprinted",
                 )
                 indexes.getValue("ix_revenue_deposit_pending") shouldContain "WHERE"
@@ -286,7 +278,7 @@ class SchemaTest(
             val consolidated = catalog("consolidated")
             jdbcTemplate.execute("DROP SCHEMA consolidated CASCADE")
 
-            then("Flyway 마이그레이션 V1~V3를 적용한 스키마와 컬럼, 제약, 인덱스, 시퀀스, 주석이 같다") {
+            then("Flyway 마이그레이션 V1~V4를 적용한 스키마와 컬럼, 제약, 인덱스, 시퀀스, 주석이 같다") {
                 migrated.values.forAll { it.shouldNotBeEmpty() }
                 consolidated shouldBe migrated
             }

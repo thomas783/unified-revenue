@@ -150,7 +150,7 @@ class RevenueRecordParser(channelFieldsParsers: List<ChannelFieldsParser>) {
     private companion object {
         const val CARD_NUMBER = "card_number"
 
-        // revenue, revenue_claim의 source varchar(30), source_txn_id varchar(100)과 같다. PostgreSQL은 코드 포인트로 센다.
+        // revenue의 source varchar(30), source_txn_id varchar(100)과 같다. PostgreSQL은 코드 포인트로 센다.
         const val MAX_SOURCE_LENGTH = 30
         const val MAX_SOURCE_TXN_ID_LENGTH = 100
 

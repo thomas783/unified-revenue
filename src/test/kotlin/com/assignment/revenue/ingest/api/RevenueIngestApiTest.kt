@@ -80,10 +80,14 @@ class RevenueIngestApiTest(
 
     fun count(table: String): Long = checkNotNull(jdbcTemplate.queryForObject("SELECT count(*) FROM $table", Long::class.java))
 
+    /** revenue에서 승인(APPROVED)이나 취소(CANCELED) 행만 센다. */
+    fun countRows(status: String): Long =
+        checkNotNull(jdbcTemplate.queryForObject("SELECT count(*) FROM revenue WHERE status = ?", Long::class.java, status))
+
     fun counter(name: String, vararg tags: String): Double = meterRegistry.find(name).tags(*tags).counter()?.count() ?: 0.0
 
     fun clearTransactionalTables() {
-        jdbcTemplate.execute("TRUNCATE first_sale_notification, revenue, revenue_claim")
+        jdbcTemplate.execute("TRUNCATE first_sale_notification, revenue")
     }
 
     fun notifiedSourceTxnIds(): List<String> = jdbcTemplate.queryForList(
@@ -131,8 +135,8 @@ class RevenueIngestApiTest(
                 summary(response).get("duplicate").intValue() shouldBe 1
                 summary(response).get("conflict").intValue() shouldBe 0
                 summary(response).get("invalid").intValue() shouldBe 0
-                count("revenue") shouldBe 10L
-                count("revenue_claim") shouldBe 3L
+                countRows("APPROVED") shouldBe 10L
+                countRows("CANCELED") shouldBe 3L
             }
 
             then("card_number는 원문에도 저장하지 않는다") {
@@ -175,8 +179,8 @@ class RevenueIngestApiTest(
 
             then("모두 중복으로 응답하고 새로 저장되거나 알림 대기 행이 늘지 않는다") {
                 summary(response).get("duplicate").intValue() shouldBe 14
-                count("revenue") shouldBe 10L
-                count("revenue_claim") shouldBe 3L
+                countRows("APPROVED") shouldBe 10L
+                countRows("CANCELED") shouldBe 3L
                 count("first_sale_notification") shouldBe 3L
             }
         }
@@ -202,7 +206,7 @@ class RevenueIngestApiTest(
                 mapper.readTree(response.body()).get("results")[1].get("reason").stringValue() shouldContain "status"
                 // 응답 키는 전역 이름 규칙(SNAKE_CASE)으로 요청 형식과 같게 나온다.
                 mapper.readTree(response.body()).get("results")[1].get("source_txn_id").stringValue() shouldBe "70003"
-                count("revenue") shouldBe 1L
+                countRows("APPROVED") shouldBe 1L
             }
         }
 
@@ -266,8 +270,8 @@ class RevenueIngestApiTest(
 
             then("승인도 저장하지만 알림 대기 행은 만들지 않는다") {
                 results(response) shouldContainExactly listOf("CREATED")
-                count("revenue") shouldBe 1L
-                count("revenue_claim") shouldBe 1L
+                countRows("APPROVED") shouldBe 1L
+                countRows("CANCELED") shouldBe 1L
                 count("first_sale_notification") shouldBe 0L
             }
         }
@@ -297,7 +301,7 @@ class RevenueIngestApiTest(
             )
 
             then("모두 저장하지만 알림 대기 행은 만들지 않는다") {
-                count("revenue") shouldBe 3L
+                countRows("APPROVED") shouldBe 3L
                 count("first_sale_notification") shouldBe 0L
             }
         }
@@ -334,7 +338,7 @@ class RevenueIngestApiTest(
 
             then("400으로 거부하고 아무것도 저장하지 않는다") {
                 response.statusCode() shouldBe 400
-                count("revenue") shouldBe 0L
+                countRows("APPROVED") shouldBe 0L
             }
         }
 
@@ -356,8 +360,8 @@ class RevenueIngestApiTest(
 
             then("둘 다 저장하지만 알림 대기 행은 만들지 않는다") {
                 results(response) shouldContainExactly listOf("CREATED", "CREATED")
-                count("revenue") shouldBe 1L
-                count("revenue_claim") shouldBe 1L
+                countRows("APPROVED") shouldBe 1L
+                countRows("CANCELED") shouldBe 1L
                 count("first_sale_notification") shouldBe 0L
             }
         }
@@ -396,7 +400,7 @@ class RevenueIngestApiTest(
             then("다시 보낸 취소는 중복, 내용이 다른 취소는 충돌로 응답하고 클레임은 하나만 남는다") {
                 results(again) shouldContainExactly listOf("DUPLICATE")
                 results(changed) shouldContainExactly listOf("CONFLICT")
-                count("revenue_claim") shouldBe 1L
+                countRows("CANCELED") shouldBe 1L
             }
         }
 
@@ -407,7 +411,7 @@ class RevenueIngestApiTest(
 
             then("승인은 저장하지만 대기 행을 더 만들지 않는다") {
                 results(response) shouldContainExactly listOf("CREATED")
-                count("revenue") shouldBe 2L
+                countRows("APPROVED") shouldBe 2L
                 jdbcTemplate.queryForList(
                     "SELECT r.source_txn_id FROM first_sale_notification n JOIN revenue r ON r.id = n.revenue_id",
                     String::class.java,
@@ -432,7 +436,7 @@ class RevenueIngestApiTest(
             then("요청 트랜잭션을 다시 실행해 한 번만 저장하고 재시도를 한 번 센다") {
                 response.statusCode() shouldBe 200
                 results(response) shouldContainExactly listOf("CREATED")
-                count("revenue") shouldBe 1L
+                countRows("APPROVED") shouldBe 1L
                 count("first_sale_notification") shouldBe 1L
                 counter("revenue.ingest.retries") shouldBe retriesBefore + 1.0
             }
@@ -446,22 +450,22 @@ class RevenueIngestApiTest(
             then("세 번 시도한 뒤 503으로 응답하고 아무것도 저장하지 않는다") {
                 response.statusCode() shouldBe 503
                 mapper.readTree(response.body()).get("detail").stringValue() shouldContain "같은 요청을 다시 보내 주세요"
-                count("revenue") shouldBe 0L
+                countRows("APPROVED") shouldBe 0L
                 count("first_sale_notification") shouldBe 0L
                 counter("revenue.ingest.retries") shouldBe retriesBefore + 3.0
             }
         }
 
-        `when`("승인은 들어갔는데 같은 요청의 취소 저장에서 잠금 충돌이 계속 나면") {
+        `when`("매출은 들어갔는데 같은 요청의 알림 대기 행 저장에서 잠금 충돌이 계속 나면") {
             clearTransactionalTables()
-            val response = withInjectedDeadlocks(failures = 100, table = "revenue_claim") {
+            val response = withInjectedDeadlocks(failures = 100, table = "first_sale_notification") {
                 post(array(record(1001, "SHINHAN", "80009"), record(1001, "SHINHAN", "80010", status = "CANCELED")))
             }
 
-            then("요청 전체가 트랜잭션 하나이므로 먼저 넣은 승인도 롤백된다") {
+            then("요청 전체가 트랜잭션 하나이므로 먼저 넣은 승인과 취소도 롤백된다") {
                 response.statusCode() shouldBe 503
-                count("revenue") shouldBe 0L
-                count("revenue_claim") shouldBe 0L
+                countRows("APPROVED") shouldBe 0L
+                countRows("CANCELED") shouldBe 0L
                 count("first_sale_notification") shouldBe 0L
             }
         }
@@ -500,7 +504,7 @@ class RevenueIngestApiTest(
             then("모든 요청이 성공하고 각 레코드와 사업장·영업일별 알림 대기 행이 한 번씩만 생긴다") {
                 responses.map { it.statusCode() }.toSet() shouldContainOnly setOf(200)
                 responses.sumOf { summary(it).get("created").intValue() } shouldBe 200
-                count("revenue") shouldBe 200L
+                countRows("APPROVED") shouldBe 200L
                 count("first_sale_notification") shouldBe 10L
             }
 

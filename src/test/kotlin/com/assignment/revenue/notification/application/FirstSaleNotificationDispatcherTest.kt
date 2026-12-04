@@ -41,7 +41,7 @@ class FirstSaleNotificationDispatcherTest(
     val today = LocalDate.now(KST).toString()
 
     fun reset() {
-        jdbcTemplate.execute("TRUNCATE first_sale_notification, revenue, revenue_claim")
+        jdbcTemplate.execute("TRUNCATE first_sale_notification, revenue")
         recordingNotificationOutput.clear()
     }
 
@@ -56,9 +56,9 @@ class FirstSaleNotificationDispatcherTest(
         val revenueId = checkNotNull(
             jdbcTemplate.queryForObject(
                 """
-                INSERT INTO revenue (business_id, revenue_type, source, source_txn_id, amount,
+                INSERT INTO revenue (business_id, revenue_type, source, source_txn_id, status, amount,
                                      transacted_at, business_date, raw_payload, received_at)
-                VALUES (?, 'CARD', 'SHINHAN', ?, 15000, ?::timestamptz, ?::date, '{}'::jsonb, clock_timestamp())
+                VALUES (?, 'CARD', 'SHINHAN', ?, 'APPROVED', 15000, ?::timestamptz, ?::date, '{}'::jsonb, clock_timestamp())
                 RETURNING id
                 """.trimIndent(),
                 Long::class.java,

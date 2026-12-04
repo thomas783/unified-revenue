@@ -25,6 +25,9 @@ class RevenueRecord(
 
     val key: RecordKey get() = RecordKey(source, sourceTxnId)
 
+    /** revenue 테이블에서 이 레코드가 들어갈 행의 키. 같은 거래의 승인과 취소는 다른 행이다. */
+    val rowKey: RevenueRowKey get() = RevenueRowKey(key, status)
+
     // 원문이 로그에 그대로 남지 않도록 식별자만 보여 준다.
     override fun toString(): String =
         "RevenueRecord(index=$index, source=$source, sourceTxnId=$sourceTxnId, status=$status)"
