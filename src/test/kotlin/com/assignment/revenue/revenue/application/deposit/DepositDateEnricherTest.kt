@@ -6,6 +6,7 @@ import io.kotest.core.extensions.ApplyExtension
 import io.kotest.core.spec.style.BehaviorSpec
 import io.kotest.extensions.spring.SpringExtension
 import io.kotest.matchers.shouldBe
+import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
@@ -18,6 +19,7 @@ import org.springframework.jdbc.core.queryForObject
 class DepositDateEnricherTest(
     private val depositDateEnricher: DepositDateEnricher,
     private val jdbcTemplate: JdbcTemplate,
+    private val meterRegistry: MeterRegistry,
 ) : BehaviorSpec({
 
     fun reset() {
@@ -49,7 +51,33 @@ class DepositDateEnricherTest(
         id,
     )
 
+    fun calculated(status: String): Double =
+        meterRegistry.find("deposit.dates.calculated").tag("status", status).counter()?.count() ?: 0.0
+
     given("입금예정일이 비어 있는 매출과 취소가 있을 때") {
+
+        `when`("승인 3건과 취소 1건을 보강하면") {
+            reset()
+            val approvedBefore = calculated("APPROVED")
+            val canceledBefore = calculated("CANCELED")
+            repeat(3) { insert("M$it", "2026-11-27") }
+            insert("M0", "2026-11-27", status = "CANCELED")
+            val processed = depositDateEnricher.enrichBatch()
+
+            then("처리한 행 수를 돌려주고, 지표는 행의 상태(승인, 취소)별로 센다") {
+                processed shouldBe 4
+                calculated("APPROVED") - approvedBefore shouldBe 3.0
+                calculated("CANCELED") - canceledBefore shouldBe 1.0
+            }
+        }
+
+        `when`("보강할 행이 없으면") {
+            reset()
+
+            then("아무것도 하지 않고 0을 돌려준다") {
+                depositDateEnricher.enrichBatch() shouldBe 0
+            }
+        }
 
         `when`("보강을 한 묶음 돌리면") {
             reset()
