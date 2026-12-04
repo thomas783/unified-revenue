@@ -13,12 +13,12 @@ class OnlineShoppingFieldsParser : ChannelFieldsParser {
     override val revenueType = RevenueType.ONLINE_SHOPPING
 
     override fun parse(node: JsonNode): ChannelFieldsResult {
-        val productTypeNode = node.get(PRODUCT_TYPE)
+        val productTypeNode = node[PRODUCT_TYPE]
         if (productTypeNode != null && !productTypeNode.isNull && !productTypeNode.isString) {
             return ChannelFieldsResult.Invalid("product_type은 문자열이어야 합니다.")
         }
         val productType = productTypeNode?.takeIf { it.isString }?.stringValue()
-        val source = node.get(SOURCE)?.takeIf { it.isString }?.stringValue()
+        val source = node[SOURCE]?.takeIf { it.isString }?.stringValue()
         return ChannelFieldsResult.Valid(
             ChannelDetail.OnlineShopping(
                 productType = productType,

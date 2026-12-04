@@ -11,7 +11,6 @@ import tools.jackson.databind.JsonNode
 import tools.jackson.databind.node.ObjectNode
 import java.time.LocalDate
 import java.time.OffsetDateTime
-import java.time.format.DateTimeParseException
 
 /**
  * 공통 필드는 이곳에서 엄격하게 검증하고, 채널별 필드는 revenue_type별 전략(ChannelFieldsParser)에 맡긴다(docs/DESIGN_DECISIONS.md D-05 V2).
@@ -90,39 +89,32 @@ class RevenueRecordParser(channelFieldsParsers: List<ChannelFieldsParser>) {
     }
 
     private fun JsonNode.textOrNull(field: String): String? =
-        get(field)?.takeIf { it.isString }?.stringValue()
+        this[field]?.takeIf { it.isString }?.stringValue()
 
     private fun JsonNode.longOrNull(field: String): Long? =
-        get(field)?.takeIf { it.isIntegralNumber && it.canConvertToLong() }?.longValue()
+        this[field]?.takeIf { it.isIntegralNumber && it.canConvertToLong() }?.longValue()
 
     private inline fun <reified E : Enum<E>> JsonNode.enumOrNull(field: String): E? =
         textOrNull(field)?.let { value -> enumValues<E>().firstOrNull { it.name == value } }
 
     private fun parseOffsetDateTime(value: String): OffsetDateTime? =
-        try {
-            OffsetDateTime.parse(value).takeIf { it.year in SUPPORTED_YEARS }
-        } catch (_: DateTimeParseException) {
-            null
-        }
+        runCatching { OffsetDateTime.parse(value) }.getOrNull()?.takeIf { it.year in SUPPORTED_YEARS }
 
     private fun parseLocalDate(value: String): LocalDate? =
-        try {
-            LocalDate.parse(value).takeIf { it.year in SUPPORTED_YEARS }
-        } catch (_: DateTimeParseException) {
-            null
-        }
+        runCatching { LocalDate.parse(value) }.getOrNull()?.takeIf { it.year in SUPPORTED_YEARS }
 
     /**
      * 저장할 payload(card_number를 뺀 원문)에서 PostgreSQL에 그대로 저장할 수 없는 문자가 든 첫 필드를 찾는다.
      * U+0000은 jsonb와 text가 받지 않아 요청 전체가 실패하고, 짝 없는 서로게이트는 JDBC가 ?로 바꿔 원문이 달라진다.
      */
-    private fun unstorableTextReason(payload: ObjectNode): String? {
-        for ((name, value) in payload.properties()) {
-            if (!name.isStorableText()) return "필드 이름에 $UNSTORABLE_TEXT"
-            if (!value.isStorableTree()) return "$name 값에 $UNSTORABLE_TEXT"
+    private fun unstorableTextReason(payload: ObjectNode): String? =
+        payload.properties().firstNotNullOfOrNull { (name, value) ->
+            when {
+                !name.isStorableText() -> "필드 이름에 $UNSTORABLE_TEXT"
+                !value.isStorableTree() -> "$name 값에 $UNSTORABLE_TEXT"
+                else -> null
+            }
         }
-        return null
-    }
 
     private fun JsonNode.isStorableTree(): Boolean =
         when {
@@ -132,19 +124,14 @@ class RevenueRecordParser(channelFieldsParsers: List<ChannelFieldsParser>) {
             else -> true
         }
 
-    private fun String.isStorableText(): Boolean {
-        var i = 0
-        while (i < length) {
+    /** U+0000이 없고, 서로게이트가 모두 상위·하위 짝을 이루면 true다. */
+    private fun String.isStorableText(): Boolean =
+        indices.none { i ->
             val c = this[i]
-            when {
-                c == '\u0000' -> return false
-                c.isHighSurrogate() && i + 1 < length && this[i + 1].isLowSurrogate() -> i++
-                c.isSurrogate() -> return false
-            }
-            i++
+            c == '\u0000' ||
+                (c.isHighSurrogate() && getOrNull(i + 1)?.isLowSurrogate() != true) ||
+                (c.isLowSurrogate() && getOrNull(i - 1)?.isHighSurrogate() != true)
         }
-        return true
-    }
 
     private fun String.codePointLength(): Int = codePointCount(0, length)
 
