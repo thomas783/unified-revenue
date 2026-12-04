@@ -9,6 +9,7 @@ import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
+import java.time.LocalDate
 
 /**
  * 원본을 먼저 커밋한 매출과 취소에 입금예정일(business_date 기준 +2 영업일)을 채운다(docs/03 D-01, docs/02 S-06~S-08).
@@ -27,7 +28,8 @@ class DepositDateEnricher(
     fun enrichBatch(table: DepositTable): Int {
         val targets = depositTargetRepository.lockPending(table, depositEnrichmentProperties.batchSize)
         if (targets.isEmpty()) return 0
-        val calendar = BusinessDayCalendar(holidayRepository.findHolidays(), holidayRepository.findLoadedYears())
+        val holidays = findHolidays()
+        val calendar = BusinessDayCalendar(holidays, loadedYears(holidays))
         val results = targets.associate { it.id to calendar.plusBusinessDays(it.businessDate, DEPOSIT_BUSINESS_DAYS) }
         val delay = depositEnrichmentProperties.simulatedDelay
         if (!delay.isZero) Thread.sleep(delay)
@@ -39,7 +41,12 @@ class DepositDateEnricher(
     /** 공휴일이 새로 적재된 연도를 기다리던 행을 PENDING으로 되돌린다(docs/09-erd.md E-11). */
     @Transactional
     fun requeueWaiting(table: DepositTable): Int =
-        depositTargetRepository.requeueWaiting(table, holidayRepository.findLoadedYears(), depositEnrichmentProperties.batchSize)
+        depositTargetRepository.requeueWaiting(table, loadedYears(findHolidays()), depositEnrichmentProperties.batchSize)
+
+    private fun findHolidays(): Set<LocalDate> = holidayRepository.findAll().mapTo(HashSet()) { it.holidayDate }
+
+    /** 공휴일 행이 하나라도 있는 연도. 1월 1일은 매년 공휴일이므로 적재된 연도에는 행이 반드시 있다(docs/09-erd.md 3.5절). */
+    private fun loadedYears(holidays: Set<LocalDate>): Set<Int> = holidays.mapTo(HashSet()) { it.year }
 
     private fun record(table: DepositTable, results: Collection<DepositDateResult>) {
         val waitingYears = results.filterIsInstance<DepositDateResult.WaitingCalendar>().groupingBy { it.year }.eachCount()

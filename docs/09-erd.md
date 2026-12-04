@@ -211,7 +211,7 @@ erDiagram
    - 1초마다 돌고, 묶음(기본 1,000행) 하나가 트랜잭션 하나입니다. 계산 결과는 행마다 기본키로 갱신합니다. 스케줄러 스레드는 둘이라 알림 출력의 주기 조회와 서로 기다리지 않습니다.
    - 두 테이블 각각에서 `SELECT id, business_date … WHERE deposit_status = 'PENDING' ORDER BY id LIMIT :n FOR UPDATE SKIP LOCKED`로 가져와 `holiday`를 참고해 계산한 뒤 `deposit_date`, `deposit_status`, `deposit_calculated_at`을 채웁니다.
    - 계산은 기준일 다음 날부터 입금예정일이 정해질 때까지 날짜를 하루씩 넘깁니다. 이 구간이 공휴일 데이터가 없는 연도에 닿으면 `deposit_date`를 채우지 않고 `deposit_status`를 WAITING_CALENDAR로 바꾸며, 로그와 지표로 드러냅니다(E-11). 이때 데이터가 없던 연도를 `deposit_waiting_year`에 적습니다. 이 행들은 PENDING 부분 인덱스에서 빠지므로, 다음 조회에서 대기열 맨 앞을 막지 않습니다.
-   - 보강 스케줄러는 주기마다 공휴일이 적재된 연도 목록(`SELECT DISTINCT EXTRACT(YEAR FROM holiday_date) FROM holiday`)을 읽고, `deposit_waiting_year`가 그 목록에 든 대기 행만 `ORDER BY id LIMIT :n FOR UPDATE SKIP LOCKED`로 골라 PENDING으로 되돌립니다. 되돌리는 일을 공휴일 마이그레이션에 한 번 맡기지 않고 주기 작업으로 두므로, 롤링 배포 중 마이그레이션과 동시에 대기 상태가 된 행도 다음 주기에 돌아옵니다. 데이터가 여전히 없는 연도의 행은 조회되지 않아 다른 행을 막지 않습니다.
+   - 보강 스케줄러는 주기마다 공휴일 행을 모두 읽어 행이 있는 연도 목록을 만들고, `deposit_waiting_year`가 그 목록에 든 대기 행만 `ORDER BY id LIMIT :n FOR UPDATE SKIP LOCKED`로 골라 PENDING으로 되돌립니다. 되돌리는 일을 공휴일 마이그레이션에 한 번 맡기지 않고 주기 작업으로 두므로, 롤링 배포 중 마이그레이션과 동시에 대기 상태가 된 행도 다음 주기에 돌아옵니다. 데이터가 여전히 없는 연도의 행은 조회되지 않아 다른 행을 막지 않습니다.
 4. 지연 측정(S-01, D-06)
    - "적재 완료 → 콘솔 출력" 지연은 `first_sale_notification.printed_at − revenue.created_at`입니다. 추론: PostgreSQL의 `now()`는 트랜잭션 시작 시각이므로, `created_at`은 `clock_timestamp()`로 채워 실제 저장 시각에 가깝게 합니다. 커밋 시각과의 차이는 같은 트랜잭션의 남은 작업 시간뿐입니다.
 

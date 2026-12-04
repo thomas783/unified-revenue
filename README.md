@@ -31,7 +31,7 @@
 | 알림 지연 기준 | §4의 "적재 완료 → 콘솔 출력 p95 10초". 적재 완료는 원본 행을 커밋한 시점 | 현업 답변이 §4를 기준으로 삼았고, 느린 입금예정일 계산을 이 구간 밖에 둘 수 있습니다. | S-01 |
 | 쓰기 경로 | 원본 행을 입금예정일 없이 먼저 커밋하고, 입금예정일은 별도 스케줄러가 채움 | 느린 저장 작업이 알림 지연에 더해지지 않습니다. | D-01 |
 | 중복 판단 | 승인과 취소 테이블마다 (source, source_txn_id) 유일 제약 | 출처 안의 고유성만 가정하는 가장 단순한 키이고, 인스턴스가 여러 개여도 DB가 중복을 막습니다. | S-09, D-03 |
-| 영속성 | 쓰기는 `JdbcTemplate`의 PostgreSQL SQL(여러 행 `INSERT … ON CONFLICT DO NOTHING RETURNING`, `FOR UPDATE SKIP LOCKED`)로 하고, JPA 엔티티는 사업장(`Business`) 하나만 둠 | 중복 판정, 알림 대상 선택, 주기 작업의 행 분배를 원자적 SQL 한 번으로 하고 새로 들어간 행의 id를 함께 받아야 합니다. 표준 JPA에는 충돌 처리 INSERT가 없습니다. | D-03 |
+| 영속성 | 쓰기는 `JdbcTemplate`의 PostgreSQL SQL(여러 행 `INSERT … ON CONFLICT DO NOTHING RETURNING`, `FOR UPDATE SKIP LOCKED`)로 하고, JPA(Spring Data JPA)는 사업장(`Business`)과 공휴일(`HolidayEntity`) 조회에 씀 | 중복 판정, 알림 대상 선택, 주기 작업의 행 분배를 원자적 SQL 한 번으로 하고 새로 들어간 행의 id를 함께 받아야 합니다. 표준 JPA에는 충돌 처리 INSERT가 없습니다. | D-03 |
 | 취소 | 승인은 `revenue`, 취소는 `revenue_claim`에 따로 쌓고 (source, source_txn_id)로 연결. 같은 키의 취소가 있으면 취소된 거래이고, 취소가 먼저 온 거래는 승인이 늦게 와도 알리지 않음 | 적재가 INSERT만으로 끝나 여러 인스턴스에서도 행 잠금 경합이 없고, 도착 순서와 상관없이 두 레코드의 원문이 남습니다. | S-10, S-12, E-7 |
 | 같은 키의 다른 내용 | 같은 키, 같은 종류인데 내용이 다른 재전송은 저장하지 않고 응답, 로그, 지표로 드러냄 | 드물게 일어나는 이상이라 단순하게 처리합니다. 이 경우의 원문은 남지 않습니다. | E-8 |
 | 지원하는 상태 | 표준 `status`는 APPROVED와 CANCELED만 받음. 그 밖의 값은 그 레코드만 INVALID | 의미를 모르는 상태를 추측해 저장하지 않습니다. 원천의 세부 상태는 원문에 남습니다. | E-10 |
