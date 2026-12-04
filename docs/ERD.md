@@ -1,6 +1,6 @@
 # ERD와 테이블 설계
 
-> 상태: 결정 (2026-12-03, 2026-12-04 갱신). 결정 문서([SPEC_DECISIONS](./SPEC_DECISIONS.md), [DESIGN_DECISIONS](./DESIGN_DECISIONS.md))에서 정한 내용을 테이블 구조로 옮긴 문서입니다. 7절의 E-1~E-10은 사용자가 정했고, E-11과 5절의 적재 순서 규칙은 PR #7 리뷰의 지적을 반영해 정했습니다. 제출하는 스키마의 원본은 Flyway 마이그레이션 SQL `src/main/resources/db/migration/V1__create_schema.sql` 한 파일이며, 이 문서는 그 설계 근거입니다.
+> 상태: 결정 (2026-12-03, 2026-12-04 갱신). 결정 문서([SPEC_DECISIONS](./SPEC_DECISIONS.md), [DESIGN_DECISIONS](./DESIGN_DECISIONS.md))에서 정한 내용을 테이블 구조로 옮긴 문서입니다. 7절의 E-1~E-10은 사용자가 정했고, E-11과 5절의 적재 순서 규칙은 PR #7 리뷰의 지적을 반영해 정했습니다. E-11은 2026-12-04에 사용자가 다시 바꿨습니다. 제출하는 스키마의 원본은 Flyway 마이그레이션 SQL `src/main/resources/db/migration/V1__create_schema.sql` 한 파일이며, 이 문서는 그 설계 근거입니다.
 
 마이그레이션은 처음에 네 파일이었습니다. V1은 스키마, V2는 2026·2027년 공휴일, V3는 사업장 기본키 이름 변경, V4는 승인과 취소를 한 테이블로 합친 변경이었고, 최종 상태를 한 파일로 모은 `db/schema.sql`도 따로 두었습니다. 2026-12-04에 사용자가 네 파일을 V1 하나로 합치고 `db/schema.sql`을 지우기로 했습니다. 제출 전까지 배포한 적이 없어 기준선을 다시 잡아도 안전하고, 한 파일이 읽기 쉽기 때문입니다. 지금 V1에는 최종 스키마와 2026·2027년 공휴일이 함께 있습니다. 앞으로 스키마를 바꿀 때는 새 버전 파일을 추가합니다. 합치기 전의 파일로 만든 로컬 DB는 Flyway 검증에 실패하므로 `docker compose down -v`로 지우고 다시 만들어야 합니다. 이때 로컬 데이터도 함께 지워집니다. 이 문서에 나오는 V2, V3, V4는 합치기 전의 파일을 가리키는 기록입니다.
 
@@ -41,10 +41,9 @@ erDiagram
         jsonb raw_payload "card_number 제외 원문(E-1)"
         timestamptz received_at "요청 수신"
         timestamptz created_at "저장 시각"
-        varchar deposit_status "PENDING, DONE, FAILED, WAITING_CALENDAR"
+        varchar deposit_status "PENDING, DONE, FAILED"
         date deposit_date "보강 전 NULL, 취소 행은 차감 예정일"
         int deposit_attempts
-        int deposit_waiting_year "WAITING_CALENDAR일 때"
         timestamptz deposit_calculated_at
     }
 
@@ -81,18 +80,17 @@ erDiagram
 | `business_id` | `bigint` | N | 사업장 ID. `business`에 외래 키를 걸지 않습니다(S-13). |
 | `revenue_type` | `varchar(20)` | N | CARD, DELIVERY_APP, ONLINE_SHOPPING. 관측성의 "채널" 단위입니다(S-16). |
 | `source` | `varchar(30)` | N | SHINHAN, KB, HYUNDAI, BC, BAEMIN, COUPANG_EATS, YOGIYO, NAVER_SMARTSTORE. 모르는 값도 받습니다(S-14의 대체 표시). |
-| `status` | `varchar(20)` | N | APPROVED 또는 CANCELED(CHECK). 유일 키 (source, source_txn_id, status)의 일부입니다(E-9). |
 | `source_txn_id` | `varchar(100)` | N | 원천 거래 ID. 숫자처럼 보여도 문자열입니다(D-04). |
+| `status` | `varchar(20)` | N | APPROVED 또는 CANCELED(CHECK). 유일 키 (source, source_txn_id, status)의 일부입니다(E-9). |
 | `amount` | `bigint` | N | 원 단위 정수. 받은 그대로 저장합니다(S-18). |
 | `transacted_at` | `timestamptz` | N | 거래 시각. 알림의 {HH:mm}에 씁니다(S-15). |
 | `business_date` | `date` | N | 상류가 준 영업일. 알림 단위이자 입금예정일 기준일입니다(S-05, S-06). |
 | `raw_payload` | `jsonb` | N | 받은 레코드 원문에서 `card_number`를 뺀 것(D-10). 채널별 필드는 여기서 읽습니다(E-1). |
 | `received_at` | `timestamptz` | N | 애플리케이션이 요청을 받은 시각(D-06) |
 | `created_at` | `timestamptz` | N | 행을 저장한 시각. "적재 완료"(원본 커밋)의 근사값으로 지연 측정에 씁니다(S-01). |
-| `deposit_status` | `varchar(20)` | N | PENDING(기본값), DONE, FAILED(D-01), WAITING_CALENDAR(계산에 필요한 연도의 공휴일 데이터가 아직 없음, E-11) |
+| `deposit_status` | `varchar(20)` | N | PENDING(기본값), DONE, FAILED(D-01) |
 | `deposit_date` | `date` | Y | 입금예정일. 취소 행에서는 차감(상계) 예정일로 해석합니다(S-08). 보강 전에는 NULL입니다. |
 | `deposit_attempts` | `int` | N | 보강 시도 횟수(기본값 0). 계산할 때마다 1씩 늘어납니다. 지금은 계산에 실패 경로가 없어 FAILED로 바꾸는 상한을 두지 않았습니다(D-01). |
-| `deposit_waiting_year` | `int` | Y | WAITING_CALENDAR일 때, 공휴일 데이터가 없어 계산하지 못한 연도. 다른 상태에서는 NULL입니다(E-11). |
 | `deposit_calculated_at` | `timestamptz` | Y | 입금예정일을 채운 시각. 주입한 `Clock`으로 기록합니다(D-09). |
 
 취소 행의 공통 필드는 취소 레코드에 들어 있는 그대로입니다(예: `transacted_at`은 취소 레코드가 준 시각). 행은 저장한 뒤 입금예정일 보강 컬럼만 바뀝니다.
@@ -152,7 +150,7 @@ erDiagram
 
 2026-12-03에 Flyway에는 DDL만 두고 공휴일을 따로 넣는 방식(repeatable 마이그레이션 `db/reference/R__holidays.sql`, 또는 시작할 때 데이터 파일을 연도 단위로 동기화하는 ApplicationRunner)을 검토했습니다. 사용자가 지금 방식(연도마다 versioned 마이그레이션)을 유지하기로 했습니다.
 
-어떤 연도의 공휴일 행이 하나도 없으면 그 연도는 아직 적재되지 않은 것으로 봅니다. 1월 1일은 매년 공휴일이므로 적재된 연도에는 행이 반드시 있습니다. 적재되지 않은 연도에 닿는 계산은 하지 않습니다(E-11).
+영업일 계산은 주말과 이 테이블에 있는 날짜만 뺍니다. 그 밖의 날은 모두 영업일로 셉니다. 공휴일 행이 하나도 없는 연도도 따로 가리지 않습니다(E-11). 그래서 다음 연도 목록을 연말 전에 넣는 운영 규칙만이 이 계산을 지킵니다. 이 규칙을 놓치면 그 연도의 입금예정일은 주말만 빼고 계산되고, 이를 알리는 로그나 지표는 없습니다. 사용자는 2026-12-04에 이 한계를 받아들였습니다.
 
 ## 4. 제약과 인덱스
 
@@ -160,13 +158,12 @@ erDiagram
 |---|---|---|---|
 | `revenue` | `uk_revenue_source_txn_status` | UNIQUE (`source`, `source_txn_id`, `status`) | 같은 승인, 같은 취소의 중복 적재 방지. `ON CONFLICT`의 기준. 승인 저장 때 같은 키의 CANCELED 행이 있는지 찾는 데에도 씁니다. |
 | `revenue` | `ix_revenue_deposit_pending` | (`id`) WHERE `deposit_status` = 'PENDING' | 보강을 기다리는 행만 담는 부분 인덱스. 보강이 끝난 행이 쌓여도 크기가 늘지 않습니다. |
-| `revenue` | `ix_revenue_deposit_waiting_calendar` | (`deposit_waiting_year`, `id`) WHERE `deposit_status` = 'WAITING_CALENDAR' | 공휴일 데이터가 생긴 연도의 대기 행만 골라 다시 대기열로 돌리는 부분 인덱스(E-11) |
 | `first_sale_notification` | `uk_first_sale_business_date` | UNIQUE (`business_id`, `business_date`) | 사업장·영업일마다 대기 행 하나. 동시 요청과 재전송에서 알림 중복을 막습니다. |
 | `first_sale_notification` | `ix_first_sale_unprinted` | (`id`) WHERE `printed_at` IS NULL | 출력을 기다리는 행만 담는 부분 인덱스 |
 | `first_sale_notification` | FK | `revenue_id` → `revenue.id` | |
-| `revenue` | CHECK | `status`, `revenue_type`, `deposit_status` 값 목록, `deposit_status`와 `deposit_date`·`deposit_waiting_year`의 짝 | E-5. `source`에는 두지 않습니다. |
+| `revenue` | CHECK | `status`, `revenue_type`, `deposit_status` 값 목록, `deposit_status`와 `deposit_date`의 짝 | E-5. `source`에는 두지 않습니다. |
 
-V4 전에는 `revenue`의 유일 키가 `uk_revenue_source_txn` UNIQUE (`source`, `source_txn_id`)였고, `revenue_claim`에는 유일 키 (`source`, `source_txn_id`, `claim_type`)와 `revenue`와 같은 구성의 부분 인덱스, CHECK 제약이 따로 있었습니다.
+V4 전에는 `revenue`의 유일 키가 `uk_revenue_source_txn` UNIQUE (`source`, `source_txn_id`)였고, `revenue_claim`에는 유일 키 (`source`, `source_txn_id`, `claim_type`)와 `revenue`와 같은 구성의 부분 인덱스, CHECK 제약이 따로 있었습니다. 2026-12-04에 E-11을 바꾸기 전에는 공휴일을 기다리는 행을 위한 부분 인덱스 `ix_revenue_deposit_waiting_calendar`와 CHECK 제약 `ck_revenue_deposit_waiting_year`도 있었습니다.
 
 ## 5. 주요 쓰기·조회 경로
 
@@ -188,8 +185,7 @@ V4 전에는 `revenue`의 유일 키가 `uk_revenue_source_txn` UNIQUE (`source`
 3. 입금예정일 보강 스케줄러(D-01)
    - 1초마다 돌고, 묶음(기본 1,000행) 하나가 트랜잭션 하나입니다. 계산 결과는 엔티티에 기록하고, 커밋할 때 행마다 기본키로 갱신하는 UPDATE를 JDBC 배치로 보냅니다. 스케줄러 스레드는 둘이라 알림 출력의 주기 조회와 서로 기다리지 않습니다.
    - `revenue`에서 승인 행과 취소 행을 가리지 않고 `… WHERE deposit_status = 'PENDING' ORDER BY id LIMIT :n FOR UPDATE SKIP LOCKED`로 가져와(JPA 엔티티, 상태는 부분 인덱스를 쓰도록 리터럴) `holiday`를 참고해 계산한 뒤 `deposit_date`, `deposit_status`, `deposit_calculated_at`을 채웁니다.
-   - 계산은 기준일 다음 날부터 입금예정일이 정해질 때까지 날짜를 하루씩 넘깁니다. 이 구간이 공휴일 데이터가 없는 연도에 닿으면 `deposit_date`를 채우지 않고 `deposit_status`를 WAITING_CALENDAR로 바꾸며, 로그와 지표로 드러냅니다(E-11). 이때 데이터가 없던 연도를 `deposit_waiting_year`에 적습니다. 이 행들은 PENDING 부분 인덱스에서 빠지므로, 다음 조회에서 대기열 맨 앞을 막지 않습니다.
-   - 보강 스케줄러는 주기마다 공휴일 행을 모두 읽어 행이 있는 연도 목록을 만들고, `deposit_waiting_year`가 그 목록에 든 대기 행만 `ORDER BY id LIMIT :n FOR UPDATE SKIP LOCKED`로 골라 PENDING으로 되돌립니다. 되돌리는 일을 공휴일 마이그레이션에 한 번 맡기지 않고 주기 작업으로 두므로, 롤링 배포 중 마이그레이션과 동시에 대기 상태가 된 행도 다음 주기에 돌아옵니다. 데이터가 여전히 없는 연도의 행은 조회되지 않아 다른 행을 막지 않습니다.
+   - 계산은 기준일 다음 날부터 날짜를 하루씩 넘기며, 주말과 `holiday`에 있는 날을 건너뛰고 두 번째 영업일에서 멈춥니다. 공휴일 행이 없는 연도에 닿아도 기다리지 않고 같은 방식으로 셉니다(3.5절, E-11).
 4. 지연 측정(S-01, D-06)
    - "적재 완료 → 콘솔 출력" 지연은 `first_sale_notification.printed_at − revenue.created_at`입니다. 추론: PostgreSQL의 `now()`는 트랜잭션 시작 시각이므로, `created_at`은 `clock_timestamp()`로 채워 실제 저장 시각에 가깝게 합니다. 커밋 시각과의 차이는 같은 트랜잭션의 남은 작업 시간뿐입니다.
 
@@ -211,4 +207,4 @@ D-07의 예시처럼 하루 매출이 500만 건이라고 가정하면, `revenue
 | E-8 | 같은 키, 같은 종류인데 내용이 다른 재전송 | A. 저장하지 않고 응답, 로그, 지표로만 드러냄: 단순합니다. 이 경우의 원문은 남지 않으며 README에 밝힙니다. B. 충돌 테이블에 원문을 남김: 원문 보존을 예외 없이 지키지만 테이블이 늡니다. | A | 결정: A(사용자, 2026-12-03) |
 | E-9 | `revenue.status` 컬럼 | A. 뺌: 이 테이블에는 승인만 들어가므로 값이 항상 APPROVED입니다. B. 유지: 표준 포맷 필드를 그대로 두지만, 값이 하나뿐이고 취소만 있는 거래는 나타내지 못합니다. 현재 상태를 담으려고 갱신하면 INSERT만 하는 적재의 이점을 잃습니다. | A | 결정: A(사용자, 2026-12-03). 결정 변경(사용자, 2026-12-04): E-7의 변경으로 `revenue`에 승인과 취소가 함께 들어가므로 `status` 컬럼을 다시 둡니다(B). 값은 APPROVED와 CANCELED이고, 행을 갱신하지 않으므로 거래의 현재 상태가 아니라 그 행이 담은 레코드의 상태입니다. 유일 키 (source, source_txn_id, status)의 일부입니다. |
 | E-10 | APPROVED, CANCELED가 아닌 `status`(예: 승인 대기) | A. 받지 않음: 그 레코드만 INVALID로 응답하고 지표로 셉니다. 의미를 모르는 상태를 추측해 저장하지 않습니다. B. 원문만 보관: 나중에 같은 키로 승인이 오면 상태 전이가 필요해집니다. C. 상태 이벤트 모델((source, source_txn_id, status)마다 한 행)로 일반화: 어떤 상태든 받지만 "같은 거래 = 한 행"이 바뀝니다. | A. 원천의 세부 상태(`card_status`, `settle_type`)는 `raw_payload`에 남습니다. 새 상태를 지원하려면 의미를 정한 뒤, 매출이면 `revenue`, 클레임이면 `claim_type`을 추가합니다. | 결정: A(사용자, 2026-12-03). 일단 단순하게 갑니다. 변경(사용자, 2026-12-04): E-7의 결정 변경으로 `revenue`가 C의 형태((source, source_txn_id, status)마다 한 행)가 되었습니다. 받는 값은 여전히 APPROVED와 CANCELED뿐이라 A는 그대로입니다. 새 상태를 지원하려면 의미를 정한 뒤 `ck_revenue_status`에 값을 추가합니다. |
-| E-11 | 공휴일 데이터가 없는 연도에 닿는 입금예정일 계산 | A. 없는 날을 영업일로 보고 계산: 틀린 값이 오류 없이 DONE으로 저장됩니다. B. 계산하지 않고 WAITING_CALENDAR와 없던 연도를 적어 둠: 보정·추정하지 않는 원칙과 맞습니다. 폴링 인덱스에서 빠져 다른 행을 막지 않고, 보강 스케줄러가 주기마다 공휴일이 생긴 연도의 행만 다시 대기열로 돌립니다. 상태 값과 컬럼이 하나씩 늡니다. C. PENDING으로 두고 다시 시도: 상태는 늘지 않지만, `ORDER BY id LIMIT n` 조회에서 계산할 수 없는 행이 매번 대기열 맨 앞에 잡혀 뒤의 행을 막습니다. D. FAILED로 둠: 실패 행과 섞여, 공휴일을 넣은 뒤 어떤 행을 다시 돌릴지 가리기 어렵습니다. | B | 결정: B(PR #7 리뷰 P2 반영, 2026-12-03). 리뷰는 C도 함께 제안했지만, 대기열이 막히는 문제 때문에 B를 택했습니다. 처음에는 공휴일 마이그레이션의 한 번짜리 `UPDATE`로 되돌리게 했으나, 그 `UPDATE`와 동시에 대기 상태가 된 행을 놓친다는 2차 리뷰 지적에 따라 주기 작업으로 바꿨습니다. |
+| E-11 | 공휴일 데이터가 없는 연도에 닿는 입금예정일 계산 | A. 없는 날을 영업일로 보고 계산: 틀린 값이 오류 없이 DONE으로 저장됩니다. B. 계산하지 않고 WAITING_CALENDAR와 없던 연도를 적어 둠: 보정·추정하지 않는 원칙과 맞습니다. 폴링 인덱스에서 빠져 다른 행을 막지 않고, 보강 스케줄러가 주기마다 공휴일이 생긴 연도의 행만 다시 대기열로 돌립니다. 상태 값과 컬럼이 하나씩 늡니다. C. PENDING으로 두고 다시 시도: 상태는 늘지 않지만, `ORDER BY id LIMIT n` 조회에서 계산할 수 없는 행이 매번 대기열 맨 앞에 잡혀 뒤의 행을 막습니다. D. FAILED로 둠: 실패 행과 섞여, 공휴일을 넣은 뒤 어떤 행을 다시 돌릴지 가리기 어렵습니다. | B | 결정: B(PR #7 리뷰 P2 반영, 2026-12-03). 리뷰는 C도 함께 제안했지만, 대기열이 막히는 문제 때문에 B를 택했습니다. 처음에는 공휴일 마이그레이션의 한 번짜리 `UPDATE`로 되돌리게 했으나, 그 `UPDATE`와 동시에 대기 상태가 된 행을 놓친다는 2차 리뷰 지적에 따라 주기 작업으로 바꿨습니다. 결정 변경(사용자, 2026-12-04): A로 바꿨습니다. 해마다 공휴일을 넣는 일을 잊은 경우 하나만을 위해 상태 값, 컬럼, CHECK 제약, 부분 인덱스, 대기 행을 되돌리는 주기 작업을 두는 것은 이 과제에 과하다고 사용자가 판단했습니다. 그래서 WAITING_CALENDAR, `deposit_waiting_year`, `ck_revenue_deposit_waiting_year`, `ix_revenue_deposit_waiting_calendar`, 대기 행을 되돌리는 단계, 경고 로그, 지표의 `result` 태그를 뺐습니다. 지금은 `holiday`에 없는 평일을 영업일로 셉니다. 다음 연도 공휴일을 연말 전에 넣는 운영 규칙은 그대로입니다. 이 규칙을 놓치면 그 연도의 입금예정일은 주말만 빼고 계산되고, 이를 알리는 신호가 없습니다. 사용자는 이 한계를 받아들였습니다(3.5절). |

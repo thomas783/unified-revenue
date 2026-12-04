@@ -16,19 +16,20 @@
 | `first.sale.notifications.printed` | `first_sale_notifications_printed_total` | `revenue_type` | 콘솔에 출력한 첫 매출 알림 수 |
 | `first.sale.notification.latency` | `first_sale_notification_latency_seconds` | 없음 | 매출 저장부터 콘솔 출력까지의 지연(타이머). 과제 §4의 공식 지표입니다. |
 | `first.sale.notification.latency.from.received` | `first_sale_notification_latency_from_received_seconds` | 없음 | 요청 수신부터 콘솔 출력까지의 지연(타이머). 보조 지표입니다. |
-| `deposit.dates.calculated` | `deposit_dates_calculated_total` | `status`, `result` | 입금예정일 보강이 처리한 행 수 |
+| `deposit.dates.calculated` | `deposit_dates_calculated_total` | `status` | 입금예정일 보강이 처리한 행 수 |
 
 태그 값은 다음과 같습니다.
 
 - `revenue_type`은 `CARD`, `DELIVERY_APP`, `ONLINE_SHOPPING`입니다. `revenue.ingest.records`에서 INVALID 레코드는 언제나 `UNKNOWN`입니다. 검증에 실패한 레코드에는 revenue_type을 붙이지 않기 때문입니다.
 - `revenue.ingest.records`의 `result`는 `created`, `duplicate`, `conflict`, `invalid`입니다. 적재 API 응답의 결과를 소문자로 쓴 값입니다([API.md](API.md)).
-- `deposit.dates.calculated`의 `status`는 처리한 `revenue` 행의 `status`로, `APPROVED`나 `CANCELED`입니다. `result`는 `done`(입금예정일을 채움)과 `waiting_calendar`(공휴일 데이터가 없는 연도에 닿아 기다림, [ERD.md](ERD.md) E-11)입니다.
+- `deposit.dates.calculated`의 `status`는 처리한 `revenue` 행의 `status`로, `APPROVED`나 `CANCELED`입니다.
 
 지표마다 알아 둘 점은 다음과 같습니다.
 
 - `revenue.ingest.records`는 요청 처리가 끝난 뒤 셉니다. 400이나 503으로 요청 전체가 거부되면 그 요청의 레코드는 세지 않습니다. 채널별로 새로 저장한 건수는 `result="created"`로 거릅니다.
 - `revenue.ingest.retries`는 평소에 0이어야 합니다. 적재는 테이블 순서와 유일 키 순서를 고정해 쓰므로([ERD.md](ERD.md) 5절), 이 값이 늘면 잠금 순서를 다시 봅니다.
 - 알림 대기 행 카운터는 처음에 `first.sale.notifications.created`였습니다. OpenMetrics가 카운터의 `_created` 접미사를 생성 시각 용도로 예약해 두어 이름이 바뀌어 나왔으므로, `enqueued`로 고쳤습니다(D-06).
+- `deposit.dates.calculated`에는 처음에 `result` 태그(`done`, `waiting_calendar`)도 있었습니다. 2026-12-04에 공휴일이 적재되지 않은 연도를 기다리는 처리를 빼면서 이 태그도 없앴습니다([ERD.md](ERD.md) E-11).
 - 두 지연 타이머는 백분위 히스토그램(`publishPercentileHistogram()`)으로 등록하므로 `_bucket` 시계열도 함께 나옵니다. Prometheus에서는 다음 식으로 p95를 봅니다.
 
 ```promql
@@ -55,7 +56,7 @@ Spring Boot Actuator가 기본으로 등록하는 JVM 지표 등도 같은 엔�
 
 ## 로그
 
-애플리케이션 코드가 남기는 로그는 아래 7가지입니다. 모두 SLF4J로 남기고, 값은 `key=value` 형태로 이어 붙입니다. 주기 작업은 처리한 일이 있을 때만 `info`를 남깁니다.
+애플리케이션 코드가 남기는 로그는 아래 6가지입니다. 모두 SLF4J로 남기고, 값은 `key=value` 형태로 이어 붙입니다. 주기 작업은 처리한 일이 있을 때만 `info`를 남깁니다.
 
 | 수준 | 문구 | 남기는 곳 | 뜻 |
 |---|---|---|---|
@@ -63,15 +64,14 @@ Spring Boot Actuator가 기본으로 등록하는 JVM 지표 등도 같은 엔�
 | WARN | `Ignored conflicting record: source={}, sourceTxnId={}, status={}` | `RevenueIngestWriter` | 이미 저장된 행과 키가 같고 내용이 다른 레코드를 저장하지 않았습니다(CONFLICT). 같은 요청 안에서 생긴 CONFLICT는 이 로그 없이 응답과 지표에만 남습니다. |
 | INFO | `Printed pending first-sale notifications by polling: count={}` | `FirstSaleNotificationDispatcher` | 커밋 직후 출력이 놓친 행을 주기 조회가 출력했습니다. 평소에는 남지 않습니다. |
 | WARN | `Failed to print first-sale notification: id={}` | `FirstSaleNotificationDispatcher` | 알림 하나를 출력하지 못했습니다. 출력 기록이 없으므로 다음 주기 조회가 다시 시도합니다. 스택 트레이스가 함께 남습니다. |
-| INFO | `Enriched deposit dates: rows={}` | `DepositDateScheduler` | 한 주기에 입금예정일 보강이 처리한 행 수입니다. 공휴일을 기다리게 된 행도 셉니다. |
+| INFO | `Enriched deposit dates: rows={}` | `DepositDateScheduler` | 한 주기에 입금예정일 보강이 처리한 행 수입니다. |
 | WARN | `Deposit date enrichment failed` | `DepositDateScheduler` | 입금예정일 보강이 실패했습니다. 처리하지 못한 행은 PENDING으로 남아 다음 주기에 다시 시도합니다. 스택 트레이스가 함께 남습니다. |
-| WARN | `Holiday calendar not loaded: year={}, waitingRows={}` | `DepositDateEnricher` | 공휴일 데이터가 없는 연도에 닿은 행을 WAITING_CALENDAR로 두었습니다. 그 연도의 공휴일을 새 마이그레이션으로 넣어야 한다는 신호입니다([ERD.md](ERD.md) 3.5절). |
 
 ### 민감 필드
 
 `card_number`, `authorization_number`, `merchant_number`의 값은 위 로그 어디에도 나오지 않습니다([DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) D-10).
 
-- 로그가 담는 값은 `source`, `source_txn_id`, 표준 `status`, 알림 대기 행 id, 시도 횟수, 행 수, 연도뿐입니다.
+- 로그가 담는 값은 `source`, `source_txn_id`, 표준 `status`, 알림 대기 행 id, 시도 횟수, 행 수뿐입니다.
 - `card_number`는 검증 단계에서 지우므로 저장하지도 않습니다.
 - 검증을 통과한 레코드 타입 `RevenueRecord`의 `toString`은 순번, `source`, `source_txn_id`, `status`만 보여 줍니다. 레코드가 로그나 예외 메시지에 찍혀도 원문은 나오지 않습니다.
 - 콘솔 알림은 상호명, 거래 시각, 채널 이름, 금액만 출력합니다([SPEC_DECISIONS.md](SPEC_DECISIONS.md) S-15).
@@ -81,7 +81,8 @@ Spring Boot Actuator가 기본으로 등록하는 JVM 지표 등도 같은 엔�
 아래 값은 지표로 내보내지 않습니다. 알려진 빈틈이며, 지금은 DB를 직접 조회해 확인합니다.
 
 - **아직 출력하지 않은 알림 대기 행 수.** 이 값을 보여 주는 게이지가 없습니다. `first_sale_notifications_enqueued_total`과 `first_sale_notifications_printed_total`의 차이로 짐작할 수는 있습니다. 하지만 카운터는 인스턴스마다 따로 세고 재시작하면 초기화되므로 정확하지 않습니다. 정확한 값은 `first_sale_notification`에서 `printed_at IS NULL`인 행 수입니다.
-- **입금예정일을 기다리는 행 수.** `revenue`에서 `deposit_status`가 `PENDING`이나 `WAITING_CALENDAR`인 행 수는 지표가 없습니다. `deposit.dates.calculated`는 처리한 행만 세므로 밀린 양을 보여 주지 않습니다.
+- **입금예정일을 기다리는 행 수.** `revenue`에서 `deposit_status`가 `PENDING`인 행 수는 지표가 없습니다. `deposit.dates.calculated`는 처리한 행만 세므로 밀린 양을 보여 주지 않습니다.
+- **공휴일이 적재되지 않은 연도.** 입금예정일 계산이 공휴일 행이 없는 연도에 닿아도 로그나 지표가 남지 않고, 그 연도는 주말만 빼고 계산됩니다([ERD.md](ERD.md) 3.5절, E-11). 다음 연도 공휴일이 들어 있는지는 `holiday`를 연도별로 세어 확인합니다.
 - **입금예정일 반영 지연.** 요청 수신부터 입금예정일을 채우기까지의 시간은 지표가 없습니다. 두 시각(`received_at`, `deposit_calculated_at`)은 행에 남습니다.
 - **`source`별 건수.** 지표 태그에는 revenue_type만 있고 `source`는 없습니다.
 - **요청 전체가 거부된 레코드 수.** 400이나 503으로 거부된 요청의 레코드는 `revenue.ingest.records`에 들어가지 않습니다.

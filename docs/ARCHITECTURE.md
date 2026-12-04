@@ -21,7 +21,7 @@ com.assignment.revenue
 │   └── persistence/   아웃박스 엔티티와 리포지토리
 ├── deposit/           입금예정일 보강
 │   ├── application/   주기 작업(DepositDateScheduler), 묶음 처리(DepositDateEnricher), 설정
-│   ├── domain/        영업일 달력(BusinessDayCalendar), 계산 결과(DepositDateResult)
+│   ├── domain/        영업일 달력(BusinessDayCalendar)
 │   └── persistence/   보강 대상을 잠그는 리포지토리(DepositTargetRepository), 공휴일 엔티티와 리포지토리
 ├── record/            여러 기능이 함께 쓰는 매출 레코드
 │   ├── domain/        RevenueRecord, RecordKey, RevenueRowKey, RecordStatus, RevenueType, ChannelDetail, DepositStatus
@@ -67,9 +67,9 @@ ingest ──────▶ notification ──────▶ business
 
 ### 3. 입금예정일 보강
 
-- `DepositDateScheduler`가 1초마다 돕니다. 공휴일이 새로 들어온 연도를 기다리던 행을 먼저 되돌리고, 그다음 PENDING 행을 1,000행씩 최대 100묶음 처리합니다. 승인 행과 취소 행을 가리지 않고 `revenue`에서 함께 가져옵니다.
-- `DepositDateEnricher`는 묶음 하나를 트랜잭션 하나로 처리합니다. PENDING 행을 `SKIP LOCKED`로 잠가 가져오고, 공휴일을 읽어 `business_date` 다음 날부터 주말과 공휴일을 뺀 두 번째 영업일을 계산합니다. 공휴일 데이터가 없는 연도에 닿으면 그 연도를 기다리는 상태(WAITING_CALENDAR)로 둡니다.
-- 계산 결과는 엔티티 메서드(`recordDepositDate`, `recordWaitingCalendar`)로 기록하고, 커밋할 때 보강 컬럼 다섯 개만 담은 UPDATE가 JDBC 배치로 나갑니다.
+- `DepositDateScheduler`가 1초마다 돕니다. PENDING 행을 1,000행씩 최대 100묶음 처리합니다. 승인 행과 취소 행을 가리지 않고 `revenue`에서 함께 가져옵니다.
+- `DepositDateEnricher`는 묶음 하나를 트랜잭션 하나로 처리합니다. PENDING 행을 `SKIP LOCKED`로 잠가 가져오고, 공휴일을 읽어 `business_date` 다음 날부터 주말과 공휴일을 뺀 두 번째 영업일을 계산합니다. 공휴일 테이블에 없는 평일은 영업일로 셉니다([ERD.md](ERD.md) 3.5절, E-11).
+- 계산 결과는 엔티티 메서드(`recordDepositDate`)로 기록하고, 커밋할 때 보강 컬럼 네 개만 담은 UPDATE가 JDBC 배치로 나갑니다.
 - 알림 경로와 분리되어 있으므로 보강이 늦어도 알림은 늦어지지 않습니다. 보강을 일부러 느리게 해도 알림 p95가 그대로인 것을 측정으로 확인했습니다([LOAD_TEST.md](LOAD_TEST.md) 8절).
 
 ## 영속성: JPA와 SQL

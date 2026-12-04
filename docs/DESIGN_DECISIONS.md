@@ -364,6 +364,8 @@ DB 제약 사전 검사(2026-12-03, 사용자): 저장은 요청 하나에 트�
 
 변경(2026-12-04, 사용자): 승인과 취소를 `revenue` 한 테이블로 합치면서([ERD](./ERD.md) E-7), `deposit.dates.calculated`의 `table` 태그를 `status` 태그(APPROVED, CANCELED)로 바꿨습니다. `result` 태그(`done`, `waiting_calendar`)는 그대로입니다. 지표 목록은 [MONITORING](./MONITORING.md)에 있습니다.
 
+변경(2026-12-04, 사용자): 공휴일이 적재되지 않은 연도를 기다리는 처리를 빼면서([ERD](./ERD.md) E-11), `deposit.dates.calculated`의 `result` 태그와 그 연도를 알리던 경고 로그도 뺐습니다. 지금 이 지표의 태그는 `status` 하나입니다.
+
 상태: 결정
 
 ### D-07 규모

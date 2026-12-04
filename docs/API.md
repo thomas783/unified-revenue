@@ -155,4 +155,4 @@ INVALID 레코드는 저장하기 전에 빠지고, 나머지 레코드는 트�
 
 ### 입금예정일
 
-저장할 때는 입금예정일을 채우지 않습니다. 별도 스케줄러가 1초 간격으로 돌며, `business_date` 다음 날부터 주말과 공휴일을 빼고 두 번째 영업일을 채웁니다. 취소 행에는 같은 규칙으로 차감 예정일을 채웁니다. 계산이 공휴일 데이터가 없는 연도에 닿는 행은 `WAITING_CALENDAR`로 두었다가, 그 연도의 공휴일이 들어오면 다시 계산합니다([DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) D-01, [SPEC_DECISIONS.md](SPEC_DECISIONS.md) S-06~S-08, [ERD.md](ERD.md) E-11).
+저장할 때는 입금예정일을 채우지 않습니다. 별도 스케줄러가 1초 간격으로 돌며, `business_date` 다음 날부터 주말과 공휴일을 빼고 두 번째 영업일을 채웁니다. 취소 행에는 같은 규칙으로 차감 예정일을 채웁니다. 공휴일 테이블에 없는 평일은 영업일로 셉니다. 그래서 다음 연도 공휴일이 아직 적재되지 않았으면 그 연도의 날짜는 주말만 빼고 계산합니다([DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) D-01, [SPEC_DECISIONS.md](SPEC_DECISIONS.md) S-06~S-08, [ERD.md](ERD.md) E-11).
