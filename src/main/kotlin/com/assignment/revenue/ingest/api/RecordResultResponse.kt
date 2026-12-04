@@ -1,6 +1,6 @@
 package com.assignment.revenue.ingest.api
 
-import com.assignment.revenue.ingest.domain.IngestResult
+import com.assignment.revenue.ingest.application.IngestResult
 
 /** 적재 API 응답의 레코드별 결과. index는 요청 배열에서의 순번이다. */
 data class RecordResultResponse(

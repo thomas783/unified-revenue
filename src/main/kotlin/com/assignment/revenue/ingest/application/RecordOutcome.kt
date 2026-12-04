@@ -1,6 +1,5 @@
 package com.assignment.revenue.ingest.application
 
-import com.assignment.revenue.ingest.domain.IngestResult
 import com.assignment.revenue.record.domain.RevenueType
 
 /** 레코드 하나의 처리 결과. 응답과 지표를 만들 때 쓴다. */

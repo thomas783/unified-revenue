@@ -1,6 +1,5 @@
 package com.assignment.revenue.ingest.application
 
-import com.assignment.revenue.ingest.domain.IngestResult
 import com.assignment.revenue.ingest.persistence.NotificationRow
 import com.assignment.revenue.ingest.persistence.RevenueIngestRepository
 import com.assignment.revenue.notification.application.FirstSaleNotificationPayloadFactory
