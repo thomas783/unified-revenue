@@ -34,14 +34,16 @@ class FirstSaleNotificationPrinter(
     /** 출력했으면 true, 이미 출력되었거나 다른 트랜잭션이 잡고 있으면 false다. */
     @Transactional
     fun printIfPending(id: Long): Boolean {
-        val pending = firstSaleNotificationRepository.lockPending(id) ?: return false
-        val payload = jsonMapper.readValue(pending.payloadJson, FirstSaleNotificationPayload::class.java)
+        val notification = firstSaleNotificationRepository.findPendingForUpdate(id) ?: return false
+        val payload = jsonMapper.readValue(notification.payload, FirstSaleNotificationPayload::class.java)
         notificationOutput.print(payload.toMessage())
-        val printed = firstSaleNotificationRepository.markPrinted(id)
-        latencyFromStored.record(Duration.between(printed.revenueCreatedAt, printed.printedAt))
-        latencyFromReceived.record(Duration.between(printed.revenueReceivedAt, printed.printedAt))
+        firstSaleNotificationRepository.markPrinted(id)
+        val printedAt = firstSaleNotificationRepository.findPrintedAt(id)
+        val revenue = notification.revenue
+        latencyFromStored.record(Duration.between(revenue.createdAt, printedAt))
+        latencyFromReceived.record(Duration.between(revenue.receivedAt, printedAt))
         // 과제 §4 관측성: 채널(revenue_type)별 알림 출력 건수(docs/03 D-06).
-        meterRegistry.counter("first.sale.notifications.printed", "revenue_type", printed.revenueType).increment()
+        meterRegistry.counter("first.sale.notifications.printed", "revenue_type", revenue.revenueType.name).increment()
         return true
     }
 }

@@ -2,6 +2,7 @@ package com.assignment.revenue.notification.application
 
 import com.assignment.revenue.notification.persistence.FirstSaleNotificationRepository
 import org.slf4j.LoggerFactory
+import org.springframework.data.domain.Limit
 import org.springframework.scheduling.annotation.Async
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
@@ -30,7 +31,7 @@ class FirstSaleNotificationDispatcher(
     fun dispatchPending() {
         var printed = 0
         for (round in 1..MAX_POLL_ROUNDS) {
-            val ids = firstSaleNotificationRepository.findPendingIds(POLL_BATCH_SIZE)
+            val ids = firstSaleNotificationRepository.findPendingIds(Limit.of(POLL_BATCH_SIZE))
             printed += dispatch(ids)
             if (ids.size < POLL_BATCH_SIZE) break
         }
