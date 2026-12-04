@@ -6,7 +6,7 @@
 
 ## 지표
 
-애플리케이션이 직접 만드는 지표는 아래 7개입니다. Micrometer 이름의 점은 Prometheus에서 밑줄이 되고, 카운터 이름에는 `_total`, 타이머 이름에는 `_seconds`가 붙습니다.
+애플리케이션이 직접 만드는 지표는 아래 7개이고, 이름과 태그 키는 코드의 `common/Metrics.kt`(`MetricNames`, `MetricTags`)에 모여 있습니다. Micrometer 이름의 점은 Prometheus에서 밑줄이 되고, 카운터 이름에는 `_total`, 타이머 이름에는 `_seconds`가 붙습니다.
 
 | Micrometer 이름 | Prometheus 이름 | 태그 | 뜻 |
 |---|---|---|---|

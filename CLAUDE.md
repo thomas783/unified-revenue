@@ -26,7 +26,7 @@ JDK 21을 씁니다. Gradle 툴체인이 21로 고정되어 있고, Docker가 �
 
 ### 패키지와 의존 방향
 
-기능 패키지는 `ingest`(적재 API), `notification`(첫 매출 알림), `deposit`(입금예정일 보강), `record`(여러 기능이 함께 쓰는 매출 레코드 타입과 테이블 매핑), `business`(사업장)입니다. 그 밖에 공용 상수(시간대)를 두는 `common`과 스프링 설정을 두는 `config`가 있고, `common`은 다른 패키지에 의존하지 않습니다. 의존은 한 방향으로만 흐릅니다. `ingest`는 `notification`과 `record`에, `notification`은 `record`와 `business`에, `deposit`은 `record`에 의존하고, `record`는 다른 기능 패키지에 의존하지 않습니다. 순환 의존은 허용하지 않습니다. 두 기능이 서로를 필요로 하면 함께 쓰는 타입을 더 아래 패키지로 내립니다. 구체 구조와 흐름은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)에 있습니다.
+기능 패키지는 `ingest`(적재 API), `notification`(첫 매출 알림), `deposit`(입금예정일 보강), `record`(여러 기능이 함께 쓰는 매출 레코드 타입과 테이블 매핑), `business`(사업장)입니다. 그 밖에 공용 상수(시간대, 지표 이름)를 두는 `common`과 스프링 설정을 두는 `config`가 있고, `common`은 다른 패키지에 의존하지 않습니다. 의존은 한 방향으로만 흐릅니다. `ingest`는 `notification`과 `record`에, `notification`은 `record`와 `business`에, `deposit`은 `record`에 의존하고, `record`는 다른 기능 패키지에 의존하지 않습니다. 순환 의존은 허용하지 않습니다. 두 기능이 서로를 필요로 하면 함께 쓰는 타입을 더 아래 패키지로 내립니다. 구체 구조와 흐름은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)에 있습니다.
 
 기능 패키지 안은 역할에 따라 `api`(컨트롤러, 요청·응답 DTO, 예외 처리기), `application`(서비스, 입력 검증, 처리 결과와 예외), `domain`(도메인 타입), `persistence`(엔티티, 리포지토리, 행 타입)로 나눕니다. 파일이 몇 개뿐인 패키지는 나누지 않습니다.
 
@@ -105,7 +105,7 @@ API 응답과 알림 대기 행 `payload`의 JSON 키는 요청 형식(과제 �
 
 ## 5. 로깅
 
-로그는 SLF4J로 남기고, 문자열 연결 대신 `{}` 자리표시자를 씁니다. 값은 `key=value` 형태로 이어 붙여 나중에 검색하고 집계할 수 있게 합니다(예: `Ignored conflicting record: source={}, sourceTxnId={}, status={}`). `warn`은 흡수할 수 있는 실패(잠금 충돌 재시도, 내용이 다른 재전송, 출력 실패)에, `info`는 주기 작업이 실제로 일을 했을 때 쓰고, 일이 없는 주기에는 남기지 않습니다. 민감 필드(3절)는 로그에 넣지 않습니다. 지표와 로그 목록은 [docs/MONITORING.md](docs/MONITORING.md)에 있습니다.
+로그는 SLF4J로 남기고, 문자열 연결 대신 `{}` 자리표시자를 씁니다. 값은 `key=value` 형태로 이어 붙여 나중에 검색하고 집계할 수 있게 합니다(예: `Ignored conflicting record: source={}, sourceTxnId={}, status={}`). `warn`은 흡수할 수 있는 실패(잠금 충돌 재시도, 내용이 다른 재전송, 출력 실패)에, `info`는 주기 작업이 실제로 일을 했을 때 쓰고, 일이 없는 주기에는 남기지 않습니다. 민감 필드(3절)는 로그에 넣지 않습니다. 지표 이름과 태그 키는 `common/Metrics.kt`의 `MetricNames`, `MetricTags` 상수로 쓰고 문자열을 다시 적지 않습니다. 단, 테스트는 외부 계약인 지표 이름을 문자열로 확인합니다. 지표와 로그 목록은 [docs/MONITORING.md](docs/MONITORING.md)에 있습니다.
 
 ## 6. 테스트 전략
 

@@ -175,7 +175,7 @@ k6를 설치하지 않고 Docker 이미지로 실행합니다. 스크립트는 �
     │   ├── deposit/           # 입금예정일 보강: application, domain, persistence
     │   ├── record/            # 여러 기능이 함께 쓰는 매출 레코드 타입과 테이블 매핑: domain, persistence
     │   ├── business/          # 사업장(상호명) 엔티티와 리포지토리
-    │   ├── common/            # 공용 상수: 시간대(KST)
+    │   ├── common/            # 공용 상수: 시간대(KST), 지표 이름과 태그 키
     │   └── config/            # 스프링 설정: Clock, 스케줄링, 비동기 실행, 동시 실행 제한
     ├── main/resources/        # application.yaml, application-local.yaml
     ├── main/resources/db/migration/  # Flyway 마이그레이션 = 스키마의 실행 원본(V1: 스키마와 2026·2027년 공휴일)

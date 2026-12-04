@@ -1,5 +1,7 @@
 package com.assignment.revenue.ingest.application
 
+import com.assignment.revenue.common.MetricNames
+import com.assignment.revenue.common.MetricTags
 import com.assignment.revenue.record.domain.RevenueRecord
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
@@ -49,7 +51,7 @@ class RevenueIngestService(
             } catch (e: PessimisticLockingFailureException) {
                 lastFailure = e
                 // 키 순서를 지키면 적재끼리는 데드락이 나지 않아야 하므로, 이 값이 늘면 잠금 순서를 다시 본다.
-                meterRegistry.counter("revenue.ingest.retries").increment()
+                meterRegistry.counter(MetricNames.INGEST_RETRIES).increment()
                 log.warn("Ingest transaction hit a lock conflict: attempt={}, maxAttempts={}", attempt + 1, MAX_ATTEMPTS)
             }
         }
@@ -58,16 +60,16 @@ class RevenueIngestService(
 
     private fun recordMetrics(outcomes: List<RecordOutcome>, notificationsCreated: Int) {
         outcomes
-            .groupingBy { (it.revenueType?.name ?: "UNKNOWN") to it.result }
+            .groupingBy { (it.revenueType?.name ?: MetricTags.UNKNOWN) to it.result }
             .eachCount()
             .forEach { (key, count) ->
                 meterRegistry.counter(
-                    "revenue.ingest.records",
-                    "revenue_type", key.first,
-                    "result", key.second.name.lowercase(),
+                    MetricNames.INGEST_RECORDS,
+                    MetricTags.REVENUE_TYPE, key.first,
+                    MetricTags.RESULT, key.second.name.lowercase(),
                 ).increment(count.toDouble())
             }
-        meterRegistry.counter("first.sale.notifications.enqueued").increment(notificationsCreated.toDouble())
+        meterRegistry.counter(MetricNames.NOTIFICATIONS_ENQUEUED).increment(notificationsCreated.toDouble())
     }
 
     companion object {

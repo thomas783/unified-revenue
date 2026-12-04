@@ -1,5 +1,7 @@
 package com.assignment.revenue.deposit.application
 
+import com.assignment.revenue.common.MetricNames
+import com.assignment.revenue.common.MetricTags
 import com.assignment.revenue.deposit.domain.BusinessDayCalendar
 import com.assignment.revenue.deposit.persistence.DepositTargetRepository
 import com.assignment.revenue.deposit.persistence.HolidayRepository
@@ -42,7 +44,7 @@ class DepositDateEnricher(
     /** 계산한 행을 상태(승인, 취소)별로 센다. */
     private fun record(targets: List<RevenueEntity>) {
         targets.groupingBy { it.status }.eachCount().forEach { (status, count) ->
-            meterRegistry.counter("deposit.dates.calculated", "status", status.name).increment(count.toDouble())
+            meterRegistry.counter(MetricNames.DEPOSIT_DATES_CALCULATED, MetricTags.STATUS, status.name).increment(count.toDouble())
         }
     }
 

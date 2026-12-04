@@ -1,5 +1,7 @@
 package com.assignment.revenue.notification.application
 
+import com.assignment.revenue.common.MetricNames
+import com.assignment.revenue.common.MetricTags
 import com.assignment.revenue.notification.domain.FirstSaleNotificationPayload
 import com.assignment.revenue.notification.persistence.FirstSaleNotificationRepository
 import io.micrometer.core.instrument.MeterRegistry
@@ -21,12 +23,12 @@ class FirstSaleNotificationPrinter(
     private val jsonMapper: JsonMapper,
     private val meterRegistry: MeterRegistry,
 ) {
-    private val latencyFromStored: Timer = Timer.builder("first.sale.notification.latency")
+    private val latencyFromStored: Timer = Timer.builder(MetricNames.NOTIFICATION_LATENCY)
         .description("Time from storing the revenue row (created_at) to printing its first-sale notification")
         .publishPercentileHistogram()
         .register(meterRegistry)
 
-    private val latencyFromReceived: Timer = Timer.builder("first.sale.notification.latency.from.received")
+    private val latencyFromReceived: Timer = Timer.builder(MetricNames.NOTIFICATION_LATENCY_FROM_RECEIVED)
         .description("Time from receiving the ingest request (received_at) to printing its first-sale notification")
         .publishPercentileHistogram()
         .register(meterRegistry)
@@ -43,7 +45,7 @@ class FirstSaleNotificationPrinter(
         latencyFromStored.record(Duration.between(revenue.createdAt, printedAt))
         latencyFromReceived.record(Duration.between(revenue.receivedAt, printedAt))
         // 과제 §4 관측성: 채널(revenue_type)별 알림 출력 건수(docs/DESIGN_DECISIONS.md D-06).
-        meterRegistry.counter("first.sale.notifications.printed", "revenue_type", revenue.revenueType.name).increment()
+        meterRegistry.counter(MetricNames.NOTIFICATIONS_PRINTED, MetricTags.REVENUE_TYPE, revenue.revenueType.name).increment()
         return true
     }
 }
