@@ -211,7 +211,7 @@ k6를 설치하지 않고 Docker 이미지로 실행합니다. 스크립트는 �
 | AI 도구 목록 | 아래 "AI 도구 목록" |
 | AI 지침 파일 | [CLAUDE.md](./CLAUDE.md), [.github/workflows/claude-review.yml](./.github/workflows/claude-review.yml)의 리뷰 지침, 아래 "AI 지침 파일" |
 | AI 결과 검토 | 아래 "AI 결과 검토" 요약 표와 [docs/AI_REVIEW_LOG.md](./docs/AI_REVIEW_LOG.md) |
-| 커밋 이력 | PR #1~#12를 모두 squash 없이 merge commit으로 머지했습니다 |
+| 커밋 이력 | PR #1부터 모든 PR을 squash 없이 merge commit으로 머지했습니다 |
 
 ### 제출 방침
 

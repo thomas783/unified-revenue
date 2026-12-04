@@ -62,17 +62,17 @@ DDL은 Flyway 마이그레이션 SQL로 관리하고, `IF (NOT) EXISTS`로 다�
 
 ### Kotlin
 
-클래스와 enum은 PascalCase, 함수와 변수는 camelCase, 상수는 UPPER_SNAKE로 씁니다. 이름은 하는 일을 드러내게 짓습니다. 예를 들어 표시 문자열을 돌려주는 함수는 `of`가 아니라 `displayNameOf`로 짓습니다. 주석은 무엇을 하는지가 아니라 왜 그렇게 했는지를 설명합니다. 강제 언랩(`!!`)은 쓰지 않습니다. 클래스(엔티티, 리포지토리, DTO, 예외, 열거형 등)는 파일 하나에 하나씩 둡니다.
+클래스와 enum은 PascalCase, 함수와 변수는 camelCase, 상수는 UPPER_SNAKE로 씁니다. 이름은 하는 일을 드러내게 짓습니다. 예를 들어 표시 문자열을 돌려주는 함수는 `of`가 아니라 `displayNameOf`로 짓습니다. 주석은 무엇을 하는지가 아니라 왜 그렇게 했는지를 설명합니다. 강제 언랩(`!!`)은 쓰지 않습니다. 클래스(엔티티, 리포지토리, DTO, 예외, 열거형 등)는 파일 하나에 하나씩 둡니다. 상수만 모은 object는 함께 쓰는 것끼리 한 파일에 둘 수 있습니다(예: `common/Metrics.kt`의 `MetricNames`, `MetricTags`).
 
 ### 의존성 주입과 설정
 
 의존성은 생성자로 주입합니다. 생성자로 주입받는 의존성의 프로퍼티 이름은 타입 이름을 camelCase로 그대로 씁니다(예: `revenueIngestWriter`, `firstSaleNotificationPayloadFactory`, `jdbcTemplate`). `writer`, `parser`, `repository`처럼 줄이지 않고, 목록은 복수형으로 씁니다(예: `channelFieldsParsers`). 테스트 클래스가 주입받는 빈도 같습니다.
 
-다른 빈을 주입받지 않고 상태도 없는 클래스는 Spring 빈으로 등록하지 않습니다. 함수만 있으면 Kotlin `object`로, 고정된 값 목록이면 enum으로 둡니다(예: `ChannelName`). 의존성이 생기면 그때 빈으로 바꿉니다. 목록으로 주입받아 고르는 전략 구현은 상태가 없어도 빈으로 둡니다. 관련된 설정 값은 `@ConfigurationProperties` data class로 묶습니다(예: `DepositEnrichmentProperties`).
+다른 빈을 주입받지 않고 상태도 없는 클래스는 Spring 빈으로 등록하지 않습니다. 함수만 있으면 Kotlin `object`로, 고정된 값 목록이면 enum으로 둡니다(예: `ChannelName`). 의존성이 생기면 그때 빈으로 바꿉니다. 목록으로 주입받아 고르는 전략 구현과, 테스트에서 갈아 끼우는 포트 구현(예: `NotificationOutput`의 `ConsoleNotificationOutput`)은 상태가 없어도 빈으로 둡니다. 관련된 설정 값은 `@ConfigurationProperties` data class로 묶습니다(예: `DepositEnrichmentProperties`).
 
 ### 채널별 처리
 
-revenue_type마다 달라지는 채널 필드 해석과 채널별 판단(예: 네이버 배송비 라인)은 `ChannelFieldsParser` 전략 구현에 둡니다. 구현은 revenue_type마다 하나씩 `@Component` 클래스로 만들어 `revenue/application/ingest/channel/<타입>` 패키지에 두고, `RevenueRecordParser`가 목록으로 주입받아 revenue_type으로 고릅니다. 기동할 때 타입마다 전략이 정확히 하나씩 있는지 검사하므로, revenue_type을 추가하면 전략도 함께 추가합니다. 서비스는 채널을 알지 않고 `ChannelDetail`이 알려 주는 값(예: `firstSaleEligible`)만 봅니다. 공통 필드 검증(`CommonFieldsParser`)과 `card_number` 제거 같은 보안 처리는 전략에 두지 않고 `RevenueRecordParser`의 공통 단계에서 합니다([D-05](docs/DESIGN_DECISIONS.md)).
+revenue_type마다 달라지는 채널 필드 해석과 채널별 판단(예: 네이버 배송비 라인)은 `ChannelFieldsParser` 전략 구현에 둡니다. 구현은 revenue_type마다 하나씩 `@Component` 클래스로 만들어 `revenue/application/ingest/channel/<타입>` 패키지에 두고, `RevenueRecordParser`가 목록으로 주입받아 revenue_type으로 고릅니다. 기동할 때 타입마다 전략이 정확히 하나씩 있는지 검사하므로, revenue_type을 추가하면 전략도 함께 추가합니다. 채널 밖의 코드는 채널을 알지 않고 `ChannelDetail`이 알려 주는 값만 봅니다(예: 알림 후보를 고르는 `FirstSaleNotificationEnqueuer`의 `firstSaleEligible`). 공통 필드 검증(`CommonFieldsParser`)과 `card_number` 제거 같은 보안 처리는 전략에 두지 않고 `RevenueRecordParser`의 공통 단계에서 합니다([D-05](docs/DESIGN_DECISIONS.md)).
 
 ### 입력 검증
 

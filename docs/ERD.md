@@ -184,11 +184,11 @@ V4 전에는 `revenue`의 유일 키가 `uk_revenue_source_txn` UNIQUE (`source`
    - 승인과 같은 키의 취소가 다른 인스턴스에서 동시에 커밋되면, 승인 쪽에서 취소 행이 보이지 않아 알림이 나갈 수 있습니다. 이 경우는 "알린 뒤 취소된 경우"와 같게 다루고 다시 알리지 않습니다(S-12).
 2. 알림 디스패처(D-02)
    - 적재 트랜잭션이 커밋되면 커밋 리스너가 그 트랜잭션이 만든 행의 id로 출력을 시도합니다. 리스너가 놓친 행은 5초 주기 조회(`WHERE printed_at IS NULL ORDER BY id LIMIT :n`)가 찾습니다.
-   - 행마다 `SELECT … WHERE id = :id AND printed_at IS NULL FOR UPDATE SKIP LOCKED`로 잠그고(JPA `PESSIMISTIC_WRITE`와 잠금 대기시간 -2. PostgreSQL에서는 `FOR NO KEY UPDATE … SKIP LOCKED`), 출력한 뒤 같은 트랜잭션에서 `printed_at = clock_timestamp()`를 채우고 커밋합니다. 리스너, 주기 조회, 다른 인스턴스가 같은 행을 잡아도 하나만 출력합니다.
+   - 행마다 `SELECT … WHERE id = :id AND printed_at IS NULL FOR NO KEY UPDATE SKIP LOCKED`로 잠그고(JPA `PESSIMISTIC_WRITE`와 잠금 대기시간 -2를 Hibernate가 이렇게 바꿉니다. `FOR UPDATE`와 달리 외래 키 검사가 거는 `KEY SHARE` 잠금과 부딪히지 않습니다), 출력한 뒤 같은 트랜잭션에서 `printed_at = clock_timestamp()`를 채우고 커밋합니다. 리스너, 주기 조회, 다른 인스턴스가 같은 행을 잡아도 하나만 출력합니다.
    - 출력하고 커밋하기 전에 프로세스가 멈추면 행 잠금이 풀리고 `printed_at`은 NULL로 남아, 다른 인스턴스가 다시 출력합니다. 이 구간에서만 중복 출력이 생길 수 있습니다(D-02).
 3. 입금예정일 보강 스케줄러(D-01)
    - 1초마다 돌고, 묶음(기본 1,000행) 하나가 트랜잭션 하나입니다. 계산 결과는 엔티티에 기록하고, 커밋할 때 행마다 기본키로 갱신하는 UPDATE를 JDBC 배치로 보냅니다. 스케줄러 스레드는 둘이라 알림 출력의 주기 조회와 서로 기다리지 않습니다.
-   - `revenue`에서 승인 행과 취소 행을 가리지 않고 `… WHERE deposit_status = 'PENDING' ORDER BY id LIMIT :n FOR UPDATE SKIP LOCKED`로 가져와(JPA 엔티티, 상태는 부분 인덱스를 쓰도록 리터럴) `holiday`를 참고해 계산한 뒤 `deposit_date`, `deposit_status`, `deposit_calculated_at`을 채웁니다.
+   - `revenue`에서 승인 행과 취소 행을 가리지 않고 `… WHERE deposit_status = 'PENDING' ORDER BY id LIMIT :n FOR NO KEY UPDATE SKIP LOCKED`로 가져와(JPA 엔티티, 상태는 부분 인덱스를 쓰도록 리터럴) `holiday`를 참고해 계산한 뒤 `deposit_date`, `deposit_status`, `deposit_calculated_at`을 채웁니다.
    - 계산은 기준일 다음 날부터 날짜를 하루씩 넘기며, 주말과 `holiday`에 있는 날을 건너뛰고 두 번째 영업일에서 멈춥니다. 공휴일 행이 없는 연도에 닿아도 기다리지 않고 같은 방식으로 셉니다(3.5절, E-11).
 4. 지연 측정(S-01, D-06)
    - "적재 완료 → 콘솔 출력" 지연은 `first_sale_notification.printed_at − revenue.created_at`입니다. 추론: PostgreSQL의 `now()`는 트랜잭션 시작 시각이므로, `created_at`은 `clock_timestamp()`로 채워 실제 저장 시각에 가깝게 합니다. 커밋 시각과의 차이는 같은 트랜잭션의 남은 작업 시간뿐입니다.

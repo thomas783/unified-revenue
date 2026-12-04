@@ -15,7 +15,7 @@ com.assignment.revenue
 │   │   ├── ingest/       입력 검증(RevenueRecordParser: 공통 필드 CommonFieldsParser, 저장 제약 StorageConstraints), 재시도(RevenueIngestService),
 │   │   │   │             적재 트랜잭션(RevenueIngestWriter), 저장 이벤트(ApprovalsStoredEvent), 예외
 │   │   │   ├── channel/  revenue_type별 채널 필드 전략(card, deliveryapp, onlineshopping)
-│   │   │   └── dto/      처리 결과(IngestResult, ParseResult, RecordOutcome, ChannelFieldsResult, StoredApproval)
+│   │   │   └── dto/      처리 결과(IngestResult, ParseResult, RecordOutcome, CommonFieldsResult, ChannelFieldsResult, StoredApproval)
 │   │   └── deposit/      주기 작업(DepositDateScheduler), 묶음 처리(DepositDateEnricher), 설정
 │   ├── domain/           RevenueRecord, RecordKey, RevenueRowKey, RecordStatus, RevenueType, ChannelDetail, DepositStatus
 │   └── persistence/      revenue 매핑(RevenueEntity, 승인 행과 취소 행을 status로 구분. 보강 컬럼은 DepositTargetEntity), 적재 SQL(RevenueIngestRepository),
@@ -57,7 +57,7 @@ notification ──▶ revenue ──▶ calendar
 ### 1. 적재: `POST /api/v1/revenues`
 
 1. `RevenueIngestService`가 본문이 배열인지, 1,000건 이하인지 확인합니다. 아니면 요청 전체를 400으로 거부합니다.
-2. `RevenueRecordParser`가 레코드마다 단계를 이어 붙입니다. `CommonFieldsParser`가 공통 필드 8개의 형식을 검증하고, `card_number`를 지운 뒤 `StorageConstraints`가 DB가 거부하거나 바꿔 저장할 값(컬럼 길이, U+0000과 짝 없는 서로게이트)을 미리 거릅니다. 날짜 범위(연도 0001~9999)는 형식 검사에 들어 있습니다. 채널 필드는 revenue_type별 전략(`ChannelFieldsParser`)이 해석해 `ChannelDetail`을 만듭니다. 실패한 레코드만 INVALID가 됩니다.
+2. `RevenueRecordParser`가 레코드마다 단계를 이어 붙입니다. `CommonFieldsParser`가 공통 필드 8개의 형식을 검증하고, revenue_type별 전략(`ChannelFieldsParser`)이 채널 필드를 해석해 `ChannelDetail`을 만듭니다. 날짜 범위(연도 0001~9999)는 형식 검사에 들어 있습니다. 그다음 `card_number`를 지우고, `StorageConstraints`가 DB가 거부하거나 바꿔 저장할 값(식별자 길이, U+0000과 짝 없는 서로게이트)을 거릅니다. 실패한 레코드만 INVALID가 되고, 문제가 여러 개면 이 순서상 처음 걸린 것을 알립니다.
 3. `RevenueIngestWriter.store`가 트랜잭션 하나로 씁니다. 동시 실행 상한(기본 8)이 트랜잭션 바깥에 걸려 있어, 한도를 기다리는 동안에는 DB 연결을 쥐지 않습니다.
    1. 같은 요청 안에서 행 키(source, source_txn_id, status)가 겹치면 배열 순서상 첫 레코드만 남깁니다.
    2. 승인과 취소를 함께 `revenue`에 여러 행 `INSERT … ON CONFLICT (source, source_txn_id, status) DO NOTHING RETURNING` 한 문장으로 넣습니다.

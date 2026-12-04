@@ -26,7 +26,7 @@ interface FirstSaleNotificationRepository : JpaRepository<FirstSaleNotificationE
 
     /**
      * 아직 출력하지 않은 행을 잠근다. 다른 트랜잭션이 잡고 있거나 이미 출력했으면 null이다.
-     * 잠금 대기시간 -2는 Hibernate에서 FOR UPDATE SKIP LOCKED가 된다.
+     * 잠금 대기시간 -2는 Hibernate에서 FOR NO KEY UPDATE SKIP LOCKED가 된다.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @QueryHints(QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
