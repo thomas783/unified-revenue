@@ -29,15 +29,17 @@ class FirstSaleNotificationDispatcher(
 
     @Scheduled(fixedDelayString = "\${notification.dispatcher.poll-interval}")
     fun dispatchPending() {
-        // 가득 찬 묶음을 출력했으면 다음 묶음을 조회한다. 출력한 행은 대기 조회에서 빠지므로 같은 행을 다시 가져오지 않는다.
-        val printed = generateSequence(::findPendingIds) { previous ->
-            if (previous.size < POLL_BATCH_SIZE) null else findPendingIds()
+        // 가득 찬 묶음을 처리했으면 그 묶음의 마지막 id 다음부터 이어 조회한다. 출력에 실패해 남은 행을 같은 주기에 다시 가져오지 않으므로,
+        // 실패하는 행이 한 묶음보다 많이 쌓여도 그 뒤의 행까지 닿는다. 남은 행은 다음 주기가 처음부터 다시 조회해 다시 시도한다.
+        val printed = generateSequence({ findPendingIdsAfter(0) }) { previous ->
+            if (previous.size < POLL_BATCH_SIZE) null else findPendingIdsAfter(previous.last())
         }.take(MAX_POLL_ROUNDS).sumOf(::dispatch)
         // 커밋 직후 출력이 놓친 행을 주기 조회가 출력했다는 신호다. 평소에는 0건이라 남지 않는다.
         if (printed > 0) log.info("Printed pending first-sale notifications by polling: count={}", printed)
     }
 
-    private fun findPendingIds(): List<Long> = firstSaleNotificationRepository.findPendingIds(Limit.of(POLL_BATCH_SIZE))
+    private fun findPendingIdsAfter(afterId: Long): List<Long> =
+        firstSaleNotificationRepository.findPendingIdsAfter(afterId, Limit.of(POLL_BATCH_SIZE))
 
     /** 출력한 행 수를 돌려준다. 다른 스레드가 이미 잡았거나 출력한 행은 세지 않는다. */
     private fun dispatch(ids: List<Long>): Int = ids.count(::printIfPending)

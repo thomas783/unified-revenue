@@ -183,6 +183,20 @@ class FirstSaleNotificationDispatcherTest(
             }
         }
 
+        `when`("출력에 실패하는 행이 한 묶음(500행)만큼 앞쪽에 쌓여 있으면") {
+            reset()
+            insertPendingRows(500)
+            jdbcTemplate.update("UPDATE first_sale_notification SET payload = '{}'::jsonb")
+            insertPendingWithoutEvent(1006)
+            firstSaleNotificationDispatcher.dispatchPending()
+
+            then("실패한 묶음을 다시 가져오지 않고 뒤의 행까지 이어 조회해 출력한다") {
+                recordingNotificationOutput.messages() shouldHaveSize 1
+                printedAt(1006).shouldNotBeNull()
+                unprintedCount() shouldBe 500L
+            }
+        }
+
         `when`("여러 스레드가 같은 행을 동시에 출력하려 하면") {
             reset()
             val id = insertPendingWithoutEvent(1003)

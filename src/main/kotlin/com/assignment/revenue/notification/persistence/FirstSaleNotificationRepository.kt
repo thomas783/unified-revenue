@@ -12,9 +12,12 @@ import java.time.OffsetDateTime
 
 interface FirstSaleNotificationRepository : JpaRepository<FirstSaleNotificationEntity, Long> {
 
-    /** 아직 출력하지 않은 행의 id를 오래된 순으로 돌려준다. 잠그지 않으므로 출력하기 직전에 findPendingForUpdate로 다시 잡는다. */
-    @Query("select n.id from FirstSaleNotificationEntity n where n.printedAt is null order by n.id")
-    fun findPendingIds(limit: Limit): List<Long>
+    /**
+     * afterId보다 큰 id 가운데 아직 출력하지 않은 행의 id를 오래된 순으로 돌려준다. 잠그지 않으므로 출력하기 직전에 findPendingForUpdate로 다시 잡는다.
+     * 주기 조회는 앞 묶음의 마지막 id를 넘겨 이어 읽는다. 처음부터 다시 읽으면 출력에 실패해 남은 행을 같은 주기에 또 가져온다.
+     */
+    @Query("select n.id from FirstSaleNotificationEntity n where n.printedAt is null and n.id > :afterId order by n.id")
+    fun findPendingIdsAfter(afterId: Long, limit: Limit): List<Long>
 
     /**
      * 아직 출력하지 않은 행을 잠근다. 다른 트랜잭션이 잡고 있거나 이미 출력했으면 null이다.
