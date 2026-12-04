@@ -7,7 +7,7 @@ package com.assignment.revenue.revenue.domain
 sealed interface ChannelDetail {
     val revenueType: RevenueType
 
-    /** 첫 매출 알림 대상이 될 수 있는 매출인지. 금액, 영업일, 취소 여부는 서비스가 따로 본다. */
+    /** 첫 매출 알림 대상이 될 수 있는 매출인지. 금액, 영업일, 취소 여부는 알림 쪽(FirstSaleNotificationEnqueuer와 알림 대기 행 INSERT)이 따로 본다. */
     val firstSaleEligible: Boolean
 
     /** 카드. 해석하는 채널 필드가 아직 없다. card_number는 revenue_type과 상관없이 파서가 지운다(docs/DESIGN_DECISIONS.md D-10). */

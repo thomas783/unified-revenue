@@ -20,7 +20,6 @@ CREATE TABLE IF NOT EXISTS revenue (
     created_at            timestamptz  NOT NULL DEFAULT clock_timestamp(),
     deposit_status        varchar(20)  NOT NULL DEFAULT 'PENDING',
     deposit_date          date,
-    deposit_attempts      integer      NOT NULL DEFAULT 0,
     deposit_calculated_at timestamptz,
     CONSTRAINT pk_revenue PRIMARY KEY (id),
     CONSTRAINT uk_revenue_source_txn_status UNIQUE (source, source_txn_id, status),

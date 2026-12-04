@@ -41,12 +41,11 @@ class FirstSaleNotificationPrinter(
         val payload = jsonMapper.readValue<FirstSaleNotificationPayload>(notification.payload)
         notificationOutput.print(id.toString(), payload.toMessage())
         firstSaleNotificationRepository.markPrinted(id)
-        val printedAt = firstSaleNotificationRepository.findPrintedAt(id)
-        val revenue = notification.revenue
-        latencyFromStored.record(Duration.between(revenue.createdAt, printedAt))
-        latencyFromReceived.record(Duration.between(revenue.receivedAt, printedAt))
+        val printed = firstSaleNotificationRepository.findPrinted(id)
+        latencyFromStored.record(Duration.between(printed.storedAt, printed.printedAt))
+        latencyFromReceived.record(Duration.between(printed.receivedAt, printed.printedAt))
         // 과제 §4 관측성: 채널(revenue_type)별 알림 출력 건수(docs/DESIGN_DECISIONS.md D-06).
-        meterRegistry.counter(MetricNames.NOTIFICATIONS_PRINTED, MetricTags.REVENUE_TYPE, revenue.revenueType.name).increment()
+        meterRegistry.counter(MetricNames.NOTIFICATIONS_PRINTED, MetricTags.REVENUE_TYPE, printed.revenueType.name).increment()
         return true
     }
 }

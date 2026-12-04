@@ -1,6 +1,5 @@
 package com.assignment.revenue.revenue.persistence
 
-import com.assignment.revenue.revenue.domain.DepositStatus
 import com.assignment.revenue.revenue.domain.RecordStatus
 import com.assignment.revenue.revenue.domain.RevenueType
 import jakarta.persistence.Column
@@ -17,8 +16,8 @@ import java.time.OffsetDateTime
 /**
  * 매출. 승인과 취소를 같은 형태로 담고, 같은 거래의 승인과 취소는 status가 다른 두 행이다(docs/ERD.md 3.1절, E-7).
  * 행은 적재 SQL(RevenueIngestRepository)이 여러 행 INSERT … ON CONFLICT로 넣으므로 애플리케이션은 이 엔티티를 만들지 않는다.
- * 원문과 적재 결과 컬럼은 updatable = false라 UPDATE에 들어가지 않는다. 입금예정일 보강 상태만 이 엔티티의 메서드로 바꾸므로,
- * UPDATE 문은 보강 컬럼만 담은 같은 문장이 되어 JDBC 배치로 묶인다.
+ * 적재 뒤 바뀌지 않는 컬럼만 매핑하고, 애플리케이션은 이 엔티티를 읽기만 한다. 입금예정일 보강 컬럼은 보강에 필요한 컬럼만 담은
+ * DepositTargetEntity가 맡는다. 보강이 이 엔티티로 행을 잠그면 묶음마다 jsonb 원문까지 읽어 오기 때문이다(docs/LOAD_TEST.md 9절).
  */
 @Entity
 @Table(name = "revenue")
@@ -78,30 +77,4 @@ class RevenueEntity {
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     lateinit var createdAt: OffsetDateTime
         protected set
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "deposit_status", nullable = false, length = 20)
-    var depositStatus: DepositStatus = DepositStatus.PENDING
-        protected set
-
-    /** 입금예정일. 취소 행에서는 차감 예정일이다(docs/SPEC_DECISIONS.md S-08). */
-    @Column(name = "deposit_date")
-    var depositDate: LocalDate? = null
-        protected set
-
-    @Column(name = "deposit_attempts", nullable = false)
-    var depositAttempts: Int = 0
-        protected set
-
-    @Column(name = "deposit_calculated_at")
-    var depositCalculatedAt: OffsetDateTime? = null
-        protected set
-
-    /** 계산한 입금예정일을 기록한다. */
-    fun recordDepositDate(depositDate: LocalDate, calculatedAt: OffsetDateTime) {
-        depositAttempts += 1
-        depositStatus = DepositStatus.DONE
-        this.depositDate = depositDate
-        depositCalculatedAt = calculatedAt
-    }
 }

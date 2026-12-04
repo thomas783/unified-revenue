@@ -11,7 +11,7 @@
 | Micrometer 이름 | Prometheus 이름 | 태그 | 뜻 |
 |---|---|---|---|
 | `revenue.ingest.records` | `revenue_ingest_records_total` | `revenue_type`, `result` | 적재 API가 처리한 레코드 수 |
-| `revenue.ingest.retries` | `revenue_ingest_retries_total` | 없음 | 잠금 충돌로 저장을 다시 실행한 횟수 |
+| `revenue.ingest.retries` | `revenue_ingest_retries_total` | 없음 | 잠금 충돌로 저장이 실패한 횟수. 시도마다 세므로 마지막 실패도 들어갑니다(세 번 모두 실패하면 3이 늘고 503으로 응답) |
 | `first.sale.notifications.enqueued` | `first_sale_notifications_enqueued_total` | 없음 | 커밋된 알림 대기 행 수 |
 | `first.sale.notifications.printed` | `first_sale_notifications_printed_total` | `revenue_type` | 콘솔에 출력한 첫 매출 알림 수 |
 | `first.sale.notification.latency` | `first_sale_notification_latency_seconds` | 없음 | 매출 저장부터 콘솔 출력까지의 지연(타이머). 과제 §4의 공식 지표입니다. |
@@ -53,7 +53,7 @@ Spring Boot Actuator가 기본으로 등록하는 JVM 지표 등도 같은 엔�
 
 - 공식 지표 `first.sale.notification.latency`는 `printed_at - created_at`입니다. 시작과 끝을 같은 DB 시계로 재므로 인스턴스 사이의 시계 차이가 들어가지 않습니다. `created_at`은 커밋보다 몇 ms 이르므로, 지연을 조금 길게 잡는 쪽입니다([DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) D-06).
 - 보조 지표 `first.sale.notification.latency.from.received`는 `printed_at - received_at`입니다. 시작점이 애플리케이션 시계이므로, 애플리케이션과 DB 사이의 시계 차이가 그대로 더해집니다.
-- 타이머 값은 알림을 출력한 인스턴스의 메모리에 쌓이고, 재시작하면 초기화됩니다. 부하 테스트는 DB에 남은 시각으로 `percentile_cont`를 계산했습니다. 쿼리는 [LOAD_TEST.md](LOAD_TEST.md) 12절에, 결과는 같은 문서 7절에 있습니다.
+- 타이머 값은 알림을 출력한 인스턴스의 메모리에 쌓이고, 재시작하면 초기화됩니다. 부하 테스트는 DB에 남은 시각으로 `percentile_cont`를 계산했습니다. 쿼리는 [LOAD_TEST.md](LOAD_TEST.md) 13절에, 결과는 같은 문서 7절에 있습니다.
 
 ## 로그
 
@@ -61,7 +61,7 @@ Spring Boot Actuator가 기본으로 등록하는 JVM 지표 등도 같은 엔�
 
 | 수준 | 문구 | 남기는 곳 | 뜻 |
 |---|---|---|---|
-| WARN | `Ingest transaction hit a lock conflict: attempt={}, maxAttempts={}` | `RevenueIngestService` | 적재 트랜잭션이 잠금 충돌로 실패해 다시 실행합니다. |
+| WARN | `Ingest transaction hit a lock conflict: attempt={}, maxAttempts={}` | `RevenueIngestService` | 적재 트랜잭션이 잠금 충돌로 실패했습니다. 시도가 남았으면 다시 실행하고, 마지막 시도였으면 503으로 응답합니다. |
 | WARN | `Ignored conflicting record: source={}, sourceTxnId={}, status={}` | `RevenueIngestWriter` | 이미 저장된 행과 키가 같고 내용이 다른 레코드를 저장하지 않았습니다(CONFLICT). 같은 요청 안에서 생긴 CONFLICT는 이 로그 없이 응답과 지표에만 남습니다. |
 | INFO | `Printed pending first-sale notifications by polling: count={}` | `FirstSaleNotificationDispatcher` | 커밋 직후 출력이 놓친 행을 주기 조회가 출력했습니다. 평소에는 남지 않습니다. |
 | WARN | `Failed to print first-sale notification: id={}` | `FirstSaleNotificationDispatcher` | 알림 하나를 출력하지 못했습니다. 출력 기록이 없으므로 다음 주기 조회가 다시 시도합니다. 스택 트레이스가 함께 남습니다. |

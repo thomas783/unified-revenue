@@ -15,10 +15,10 @@ com.assignment.revenue
 │   │   ├── ingest/       입력 검증(RevenueRecordParser: 공통 필드 CommonFieldsParser, 저장 제약 StorageConstraints), 재시도(RevenueIngestService),
 │   │   │   │             적재 트랜잭션(RevenueIngestWriter), 저장 이벤트(ApprovalsStoredEvent), 예외
 │   │   │   ├── channel/  revenue_type별 채널 필드 전략(card, deliveryapp, onlineshopping)
-│   │   │   └── dto/      처리 결과(IngestResult, ParseResult, RecordOutcome, ChannelFieldsResult, StoredApproval)
+│   │   │   └── dto/      처리 결과(IngestResult, ParseResult, RecordOutcome, CommonFieldsResult, ChannelFieldsResult, StoredApproval)
 │   │   └── deposit/      주기 작업(DepositDateScheduler), 묶음 처리(DepositDateEnricher), 설정
 │   ├── domain/           RevenueRecord, RecordKey, RevenueRowKey, RecordStatus, RevenueType, ChannelDetail, DepositStatus
-│   └── persistence/      revenue 매핑(RevenueEntity, 승인 행과 취소 행을 status로 구분), 적재 SQL(RevenueIngestRepository),
+│   └── persistence/      revenue 매핑(RevenueEntity, 승인 행과 취소 행을 status로 구분. 보강 컬럼은 DepositTargetEntity), 적재 SQL(RevenueIngestRepository),
 │                         보강 대상을 잠그는 리포지토리(DepositTargetRepository)
 ├── notification/         첫 매출 알림
 │   ├── application/      알림 대기 행 생성(FirstSaleNotificationEnqueuer), 커밋 이벤트(FirstSaleNotificationsEnqueuedEvent),
@@ -57,13 +57,13 @@ notification ──▶ revenue ──▶ calendar
 ### 1. 적재: `POST /api/v1/revenues`
 
 1. `RevenueIngestService`가 본문이 배열인지, 1,000건 이하인지 확인합니다. 아니면 요청 전체를 400으로 거부합니다.
-2. `RevenueRecordParser`가 레코드마다 단계를 이어 붙입니다. `CommonFieldsParser`가 공통 필드 8개의 형식을 검증하고, `card_number`를 지운 뒤 `StorageConstraints`가 DB가 거부하거나 바꿔 저장할 값(컬럼 길이, U+0000과 짝 없는 서로게이트)을 미리 거릅니다. 날짜 범위(연도 0001~9999)는 형식 검사에 들어 있습니다. 채널 필드는 revenue_type별 전략(`ChannelFieldsParser`)이 해석해 `ChannelDetail`을 만듭니다. 실패한 레코드만 INVALID가 됩니다.
+2. `RevenueRecordParser`가 레코드마다 단계를 이어 붙입니다. `CommonFieldsParser`가 공통 필드 8개의 형식을 검증하고, revenue_type별 전략(`ChannelFieldsParser`)이 채널 필드를 해석해 `ChannelDetail`을 만듭니다. 날짜 범위(연도 0001~9999)는 형식 검사에 들어 있습니다. 그다음 `card_number`를 지우고, `StorageConstraints`가 DB가 거부하거나 바꿔 저장할 값(식별자 길이, U+0000과 짝 없는 서로게이트)을 거릅니다. 실패한 레코드만 INVALID가 되고, 문제가 여러 개면 이 순서상 처음 걸린 것을 알립니다.
 3. `RevenueIngestWriter.store`가 트랜잭션 하나로 씁니다. 동시 실행 상한(기본 8)이 트랜잭션 바깥에 걸려 있어, 한도를 기다리는 동안에는 DB 연결을 쥐지 않습니다.
    1. 같은 요청 안에서 행 키(source, source_txn_id, status)가 겹치면 배열 순서상 첫 레코드만 남깁니다.
    2. 승인과 취소를 함께 `revenue`에 여러 행 `INSERT … ON CONFLICT (source, source_txn_id, status) DO NOTHING RETURNING` 한 문장으로 넣습니다.
    3. 들어가지 않은 행은 저장된 원문과 한 번의 조회에서 jsonb로 비교해 DUPLICATE나 CONFLICT로 답합니다.
    4. 새로 들어간 승인이 있으면 그 레코드와 매출 행 id를 `ApprovalsStoredEvent`로 발행합니다. 이 이벤트는 트랜잭션 안에서 동기로 전달되므로, 받는 쪽이 쓴 행도 매출 행과 함께 커밋되거나 함께 롤백됩니다.
-   5. `notification`의 `FirstSaleNotificationEnqueuer`가 이벤트를 받아, 영업일이 오늘이고 금액이 0보다 크고 알림 대상 채널인 승인으로 아웃박스 행을 넣습니다(`FirstSaleNotificationInsertRepository`). 같은 키의 취소가 있는 승인을 거르고, 사업장·영업일마다 배열 순서상 첫 건만 고르며, 이미 행이 있는 사업장·영업일은 건너뜁니다(유일 제약). 이 리스너는 `@Transactional(propagation = MANDATORY)`이므로 트랜잭션 밖에서 불리면 바로 실패합니다.
+   5. `notification`의 `FirstSaleNotificationEnqueuer`가 이벤트를 받아, 영업일이 오늘이고 금액이 0보다 크고 알림 대상 채널인 승인으로 아웃박스 행을 넣습니다(`FirstSaleNotificationInsertRepository`). 같은 키의 취소가 있는 승인을 거르고, 사업장·영업일마다 배열 순서상 첫 건만 고르며, 이미 행이 있는 사업장·영업일은 건너뜁니다(유일 제약). 그 전에 이미 알림 대기 행이 있는 사업장을 조회 한 번으로 후보에서 빼므로, 하루 중 대부분인 이미 알린 사업장의 승인은 상호명 조회와 INSERT 없이 끝납니다. 이 리스너는 `@Transactional(propagation = MANDATORY)`이므로 트랜잭션 밖에서 불리면 바로 실패합니다.
    6. 새 아웃박스 행이 있으면 리스너가 그 id로 커밋 이벤트(`FirstSaleNotificationsEnqueuedEvent`)를 발행합니다.
    7. `RevenueIngestWriter.store`는 레코드마다의 결과(`RecordOutcome` 목록)를 돌려줍니다.
 4. 잠금 충돌(데드락, 직렬화 오류)이 나면 서비스가 트랜잭션 전체를 최대 3번 실행하고, 그래도 실패하면 503으로 답합니다.
@@ -73,15 +73,15 @@ notification ──▶ revenue ──▶ calendar
 ### 2. 첫 매출 알림 출력
 
 - 적재 트랜잭션이 커밋되면 `@TransactionalEventListener(AFTER_COMMIT)`가 붙은 `@Async` 리스너가 이벤트의 id들을 출력합니다. 롤백되거나 재시도로 버려진 시도는 이벤트가 오지 않습니다.
-- 커밋 직후 프로세스가 멈춰 리스너가 놓친 행은 5초 주기 조회가 출력합니다. 한 주기에 500행씩 최대 20번 찾습니다.
-- 출력은 행 하나에 트랜잭션 하나입니다. `FirstSaleNotificationPrinter`가 출력하지 않은 행을 `SKIP LOCKED`로 잠그고, `NotificationOutput`(콘솔 구현)으로 두 줄을 출력한 뒤(알림 대기 행 id를 멱등 키로 함께 넘깁니다), `printed_at`을 DB 시계(`clock_timestamp()`)로 기록합니다. 리스너, 주기 조회, 다른 인스턴스가 같은 행을 잡아도 하나만 출력합니다.
+- 커밋 직후 프로세스가 멈춰 리스너가 놓친 행은 5초 주기 조회가 출력합니다. 한 주기에 500행씩 최대 20번 찾고, 다음 묶음은 앞 묶음의 마지막 id 다음부터 찾습니다. 출력에 실패해 남은 행은 같은 주기에 다시 가져오지 않고 다음 주기에 다시 시도합니다.
+- 출력은 행 하나에 트랜잭션 하나입니다. `FirstSaleNotificationPrinter`가 출력하지 않은 행을 `SKIP LOCKED`로 잠그고, `NotificationOutput`(콘솔 구현)으로 두 줄을 출력한 뒤(알림 대기 행 id를 멱등 키로 함께 넘깁니다), `printed_at`을 DB 시계(`clock_timestamp()`)로 기록합니다. 지연과 지표에 쓸 매출 값(저장·수신 시각, revenue_type)은 매출 행 전체가 아니라 JPQL 프로젝션으로 그 값만 읽습니다. 리스너, 주기 조회, 다른 인스턴스가 같은 행을 잡아도 하나만 출력합니다.
 - 출력한 직후, 커밋하기 전에 프로세스가 멈추면 그 행은 다시 출력됩니다. 콘솔 출력은 DB 트랜잭션에 참여할 수 없으므로 이 구간이 유일하게 남는 중복 구간입니다([DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) D-02).
 
 ### 3. 입금예정일 보강
 
-- `DepositDateScheduler`가 1초마다 돕니다. PENDING 행을 1,000행씩 최대 100묶음 처리합니다. 승인 행과 취소 행을 가리지 않고 `revenue`에서 함께 가져옵니다.
-- `DepositDateEnricher`는 묶음 하나를 트랜잭션 하나로 처리합니다. PENDING 행을 `SKIP LOCKED`로 잠가 가져오고, 공휴일을 읽어 `business_date` 다음 날부터 주말과 공휴일을 뺀 두 번째 영업일을 계산합니다. 공휴일 테이블에 없는 평일은 영업일로 셉니다([ERD.md](ERD.md) 3.5절, E-11).
-- 계산 결과는 엔티티 메서드(`recordDepositDate`)로 기록하고, 커밋할 때 보강 컬럼 네 개만 담은 UPDATE가 JDBC 배치로 나갑니다.
+- `DepositDateScheduler`가 1초마다 돕니다. PENDING 행을 1,000행씩 최대 100묶음 처리하고, 다음 묶음은 앞 묶음의 마지막 id 다음부터 가져옵니다. 승인 행과 취소 행을 가리지 않고 `revenue`에서 함께 가져옵니다.
+- `DepositDateEnricher`는 묶음 하나를 트랜잭션 하나로 처리합니다. 보강에 필요한 컬럼만 매핑한 `DepositTargetEntity`로 PENDING 행을 `SKIP LOCKED`로 잠가 가져오고(jsonb 원문은 읽지 않습니다), 공휴일을 읽어 `business_date` 다음 날부터 주말과 공휴일을 뺀 두 번째 영업일을 계산합니다. 공휴일 테이블에 없는 평일은 영업일로 셉니다([ERD.md](ERD.md) 3.5절, E-11).
+- 계산 결과는 엔티티 메서드(`recordDepositDate`)로 기록하고, 커밋할 때 보강 컬럼 세 개만 담은 UPDATE가 JDBC 배치로 나갑니다.
 - 알림 경로와 분리되어 있으므로 보강이 늦어도 알림은 늦어지지 않습니다. 보강을 일부러 느리게 해도 알림 p95가 그대로인 것을 측정으로 확인했습니다([LOAD_TEST.md](LOAD_TEST.md) 8절).
 
 ## 영속성: JPA와 SQL

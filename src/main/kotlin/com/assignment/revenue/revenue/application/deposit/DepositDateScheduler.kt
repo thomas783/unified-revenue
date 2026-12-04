@@ -16,17 +16,18 @@ class DepositDateScheduler(
     @Scheduled(fixedDelayString = "\${deposit.enrichment.poll-interval}")
     fun enrichPending() {
         if (!depositEnrichmentProperties.enabled) return
-        // 묶음이 가득 차 있으면 다음 묶음을 처리한다. 덜 찬 묶음이나 실패(null)에서 멈추고, 그때까지 처리한 행 수를 더한다.
-        val processed = generateSequence(::enrichBatchOrNull) { previous ->
-            if (previous < depositEnrichmentProperties.batchSize) null else enrichBatchOrNull()
-        }.take(MAX_ROUNDS).sum()
+        // 묶음이 가득 차 있으면 그 묶음의 마지막 id 다음부터 이어 처리한다. 덜 찬 묶음이나 실패(null)에서 멈추고, 그때까지 처리한 행 수를 더한다.
+        // 이어 읽는 동안 더 작은 id로 커밋된 행(id는 연결마다 시퀀스에서 50개씩 미리 받는다)은 다음 주기가 처음부터 읽을 때 처리한다.
+        val processed = generateSequence({ enrichBatchOrNull(afterId = 0) }) { previous ->
+            if (previous.size < depositEnrichmentProperties.batchSize) null else enrichBatchOrNull(previous.last())
+        }.take(MAX_ROUNDS).sumOf { it.size }
         // 처리한 행이 있을 때만 남긴다.
         if (processed > 0) log.info("Enriched deposit dates: rows={}", processed)
     }
 
-    /** 묶음 하나를 처리한 행 수. 실패하면 null이다. 처리하지 못한 행은 PENDING으로 남으므로 다음 주기에 다시 시도한다. */
-    private fun enrichBatchOrNull(): Int? =
-        runCatching { depositDateEnricher.enrichBatch() }
+    /** 묶음 하나에서 처리한 행의 id. 실패하면 null이다. 처리하지 못한 행은 PENDING으로 남으므로 다음 주기에 다시 시도한다. */
+    private fun enrichBatchOrNull(afterId: Long): List<Long>? =
+        runCatching { depositDateEnricher.enrichBatch(afterId) }
             .onFailure { log.warn("Deposit date enrichment failed", it) }
             .getOrNull()
 

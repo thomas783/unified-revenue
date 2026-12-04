@@ -42,14 +42,15 @@ JDK 21을 씁니다. Gradle 툴체인이 21로 고정되어 있고, Docker가 �
 
 엔티티 규칙은 다음과 같습니다.
 
-- 승인 행과 취소 행은 모두 `revenue`에 있고 엔티티 `RevenueEntity` 하나로 매핑합니다. 이 행은 적재 SQL이 넣으므로 애플리케이션은 이 엔티티를 만들지 않습니다. 적재 뒤 바뀌지 않는 컬럼은 `updatable = false`로 둡니다. 그래야 UPDATE가 바뀌는 컬럼만 담은 같은 문장이 되어 JDBC 배치로 묶이고, jsonb 원문을 다시 보내지 않습니다.
+- 승인 행과 취소 행은 모두 `revenue`에 있습니다. 행 전체는 읽기만 하는 엔티티 `RevenueEntity`로 매핑하고, 입금예정일 보강은 계산에 필요한 컬럼과 보강 컬럼만 담은 `DepositTargetEntity`로 합니다. 보강이 행 전체를 잠가 읽으면 묶음마다 jsonb 원문까지 가져오기 때문입니다([LOAD_TEST](docs/LOAD_TEST.md) 9절). 이 행은 적재 SQL이 넣으므로 애플리케이션은 두 엔티티를 만들지 않습니다. 적재 뒤 바뀌지 않는 컬럼은 `updatable = false`로 둡니다. 그래야 UPDATE가 바뀌는 컬럼만 담은 같은 문장이 되어 JDBC 배치로 묶이고, jsonb 원문을 다시 보내지 않습니다.
+- 다른 엔티티에 딸린 행에서 값 몇 개만 읽을 때는 연관 엔티티를 불러오지 않고 JPQL 프로젝션으로 읽습니다(예: 알림 출력의 `FirstSaleNotificationRepository.findPrinted`).
 - 상태 변경은 엔티티 메서드로 하고, 메서드는 평범한 값(날짜, 시각)을 받습니다. 다른 기능의 계산 결과 타입을 엔티티가 알면 의존 방향이 거꾸로 됩니다.
 - 잠금 쿼리는 `PESSIMISTIC_WRITE`와 잠금 대기시간 `-2`(PostgreSQL에서 `FOR NO KEY UPDATE … SKIP LOCKED`)로 씁니다. 상태 조건은 바인드 파라미터가 아니라 JPQL 리터럴로 씁니다. 파라미터로 넘기면 일반 계획이 부분 인덱스(`WHERE deposit_status = 'PENDING'`)를 쓰지 못하기 때문입니다.
 - 테이블의 기본키 컬럼 이름은 `id`, 다른 테이블을 가리키는 컬럼은 `<테이블>_id`로 씁니다.
 
 ### 스키마와 마이그레이션
 
-DDL은 Flyway 마이그레이션 SQL로 관리하고, `IF (NOT) EXISTS`로 다시 실행해도 같은 결과가 나오게 씁니다. 제출 전까지 배포한 적이 없어, 2026-12-04에 V1~V4를 `V1__create_schema.sql` 하나로 합쳤습니다(사용자, [ERD.md](docs/ERD.md) 머리말). 이제부터 이미 적용된 마이그레이션은 주석까지 포함해 고치지 않습니다. 체크섬이 바뀌면 기존 DB에서 검증이 실패하기 때문입니다. 바꿀 것은 새 버전 파일로 추가합니다.
+DDL은 Flyway 마이그레이션 SQL로 관리하고, `IF (NOT) EXISTS`로 다시 실행해도 같은 결과가 나오게 씁니다. 제출 전까지 배포한 적이 없어, 2026-12-04에 V1~V4를 `V1__create_schema.sql` 하나로 합쳤습니다(사용자, [ERD.md](docs/ERD.md) 머리말). 이제부터 이미 적용된 마이그레이션은 주석까지 포함해 고치지 않습니다. 체크섬이 바뀌면 기존 DB에서 검증이 실패하기 때문입니다. 바꿀 것은 새 버전 파일로 추가합니다. 예외로, 제출 전까지는 배포한 DB가 없으므로 사용자가 정하면 V1을 직접 고칠 수 있습니다(2026-12-04 `deposit_attempts` 삭제, [D-01](docs/DESIGN_DECISIONS.md)). 이때는 이전 V1로 만든 로컬 DB를 `docker compose down -v`로 지우고 다시 만듭니다. V1을 고칠지 새 버전 파일을 추가할지는 사용자에게 먼저 묻고, 선택지에 이 규칙을 함께 적습니다.
 
 공휴일 데이터는 연도마다 공식 출처(월력요항 등)로 확인해 새 마이그레이션으로 추가하고, 출처를 SQL 주석에 적습니다. 다음 연도 목록은 연말 전에 넣습니다. 빠뜨리면 그 연도의 입금예정일이 주말만 빼고 계산되고, 이를 알리는 신호가 없습니다([ERD.md](docs/ERD.md) 3.5절). 이 방식은 공휴일 API를 주기적으로 호출해 테이블을 채우는 후속 작업 전까지의 임시 방식입니다.
 
@@ -61,17 +62,17 @@ DDL은 Flyway 마이그레이션 SQL로 관리하고, `IF (NOT) EXISTS`로 다�
 
 ### Kotlin
 
-클래스와 enum은 PascalCase, 함수와 변수는 camelCase, 상수는 UPPER_SNAKE로 씁니다. 이름은 하는 일을 드러내게 짓습니다. 예를 들어 표시 문자열을 돌려주는 함수는 `of`가 아니라 `displayNameOf`로 짓습니다. 주석은 무엇을 하는지가 아니라 왜 그렇게 했는지를 설명합니다. 강제 언랩(`!!`)은 쓰지 않습니다. 클래스(엔티티, 리포지토리, DTO, 예외, 열거형 등)는 파일 하나에 하나씩 둡니다.
+클래스와 enum은 PascalCase, 함수와 변수는 camelCase, 상수는 UPPER_SNAKE로 씁니다. 이름은 하는 일을 드러내게 짓습니다. 예를 들어 표시 문자열을 돌려주는 함수는 `of`가 아니라 `displayNameOf`로 짓습니다. 주석은 무엇을 하는지가 아니라 왜 그렇게 했는지를 설명합니다. 강제 언랩(`!!`)은 쓰지 않습니다. 클래스(엔티티, 리포지토리, DTO, 예외, 열거형 등)는 파일 하나에 하나씩 둡니다. 상수만 모은 object는 함께 쓰는 것끼리 한 파일에 둘 수 있습니다(예: `common/Metrics.kt`의 `MetricNames`, `MetricTags`).
 
 ### 의존성 주입과 설정
 
 의존성은 생성자로 주입합니다. 생성자로 주입받는 의존성의 프로퍼티 이름은 타입 이름을 camelCase로 그대로 씁니다(예: `revenueIngestWriter`, `firstSaleNotificationPayloadFactory`, `jdbcTemplate`). `writer`, `parser`, `repository`처럼 줄이지 않고, 목록은 복수형으로 씁니다(예: `channelFieldsParsers`). 테스트 클래스가 주입받는 빈도 같습니다.
 
-다른 빈을 주입받지 않고 상태도 없는 클래스는 Spring 빈으로 등록하지 않습니다. 함수만 있으면 Kotlin `object`로, 고정된 값 목록이면 enum으로 둡니다(예: `ChannelName`). 의존성이 생기면 그때 빈으로 바꿉니다. 목록으로 주입받아 고르는 전략 구현은 상태가 없어도 빈으로 둡니다. 관련된 설정 값은 `@ConfigurationProperties` data class로 묶습니다(예: `DepositEnrichmentProperties`).
+다른 빈을 주입받지 않고 상태도 없는 클래스는 Spring 빈으로 등록하지 않습니다. 함수만 있으면 Kotlin `object`로, 고정된 값 목록이면 enum으로 둡니다(예: `ChannelName`). 의존성이 생기면 그때 빈으로 바꿉니다. 목록으로 주입받아 고르는 전략 구현과, 테스트에서 갈아 끼우는 포트 구현(예: `NotificationOutput`의 `ConsoleNotificationOutput`)은 상태가 없어도 빈으로 둡니다. 관련된 설정 값은 `@ConfigurationProperties` data class로 묶습니다(예: `DepositEnrichmentProperties`).
 
 ### 채널별 처리
 
-revenue_type마다 달라지는 채널 필드 해석과 채널별 판단(예: 네이버 배송비 라인)은 `ChannelFieldsParser` 전략 구현에 둡니다. 구현은 revenue_type마다 하나씩 `@Component` 클래스로 만들어 `revenue/application/ingest/channel/<타입>` 패키지에 두고, `RevenueRecordParser`가 목록으로 주입받아 revenue_type으로 고릅니다. 기동할 때 타입마다 전략이 정확히 하나씩 있는지 검사하므로, revenue_type을 추가하면 전략도 함께 추가합니다. 서비스는 채널을 알지 않고 `ChannelDetail`이 알려 주는 값(예: `firstSaleEligible`)만 봅니다. 공통 필드 검증(`CommonFieldsParser`)과 `card_number` 제거 같은 보안 처리는 전략에 두지 않고 `RevenueRecordParser`의 공통 단계에서 합니다([D-05](docs/DESIGN_DECISIONS.md)).
+revenue_type마다 달라지는 채널 필드 해석과 채널별 판단(예: 네이버 배송비 라인)은 `ChannelFieldsParser` 전략 구현에 둡니다. 구현은 revenue_type마다 하나씩 `@Component` 클래스로 만들어 `revenue/application/ingest/channel/<타입>` 패키지에 두고, `RevenueRecordParser`가 목록으로 주입받아 revenue_type으로 고릅니다. 기동할 때 타입마다 전략이 정확히 하나씩 있는지 검사하므로, revenue_type을 추가하면 전략도 함께 추가합니다. 채널 밖의 코드는 채널을 알지 않고 `ChannelDetail`이 알려 주는 값만 봅니다(예: 알림 후보를 고르는 `FirstSaleNotificationEnqueuer`의 `firstSaleEligible`). 공통 필드 검증(`CommonFieldsParser`)과 `card_number` 제거 같은 보안 처리는 전략에 두지 않고 `RevenueRecordParser`의 공통 단계에서 합니다([D-05](docs/DESIGN_DECISIONS.md)).
 
 ### 입력 검증
 

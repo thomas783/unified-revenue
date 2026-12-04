@@ -2,6 +2,7 @@ package com.assignment.revenue.notification.application
 
 import com.assignment.revenue.common.MetricNames
 import com.assignment.revenue.notification.persistence.FirstSaleNotificationInsertRepository
+import com.assignment.revenue.notification.persistence.FirstSaleNotificationRepository
 import com.assignment.revenue.notification.persistence.dto.NotificationRow
 import com.assignment.revenue.revenue.application.ingest.ApprovalsStoredEvent
 import io.micrometer.core.instrument.MeterRegistry
@@ -24,6 +25,7 @@ import java.time.LocalDate
 @Component
 class FirstSaleNotificationEnqueuer(
     private val firstSaleNotificationInsertRepository: FirstSaleNotificationInsertRepository,
+    private val firstSaleNotificationRepository: FirstSaleNotificationRepository,
     private val firstSaleNotificationPayloadFactory: FirstSaleNotificationPayloadFactory,
     private val jsonMapper: JsonMapper,
     private val clock: Clock,
@@ -32,8 +34,8 @@ class FirstSaleNotificationEnqueuer(
 ) {
 
     /**
-     * 금액이 양수이고 영업일이 오늘이며 채널이 첫 매출 대상인 승인을 모두 후보로 넘긴다. 같은 키의 취소 행이 있는 후보를 거른 뒤
-     * 사업장·영업일마다 요청 배열 순서상 첫 건을 고르는 일은 SQL이 한다.
+     * 금액이 양수이고 영업일이 오늘이며 채널이 첫 매출 대상인 승인 가운데, 아직 알림 대기 행이 없는 사업장의 것을 후보로 넘긴다.
+     * 같은 키의 취소 행이 있는 후보를 거른 뒤 사업장·영업일마다 요청 배열 순서상 첫 건을 고르는 일은 SQL이 한다.
      */
     @EventListener
     @Transactional(propagation = Propagation.MANDATORY)
@@ -43,8 +45,16 @@ class FirstSaleNotificationEnqueuer(
             it.record.amount > 0 && it.record.businessDate == today && it.record.detail.firstSaleEligible
         }
         if (candidates.isEmpty()) return
-        val payloads = firstSaleNotificationPayloadFactory.create(candidates.map { it.record })
-        val rows = candidates.map {
+        // 이미 알림 대기 행이 있는 사업장은 INSERT의 유일 제약이 어차피 건너뛰므로, 상호명 조회와 문구 생성 전에 뺀다.
+        // 하루 중 대부분의 승인은 이미 알린 사업장의 것이라, 평소에는 조회 한 번으로 끝나 적재 트랜잭션이 짧아진다.
+        // 아직 커밋되지 않은 다른 트랜잭션의 행은 보이지 않지만, 그런 사업장은 후보로 남아 INSERT의 유일 제약이 가른다.
+        val notified = firstSaleNotificationRepository
+            .findNotifiedBusinessIds(today, candidates.map { it.record.businessId }.toSet())
+            .toSet()
+        val unnotified = candidates.filter { it.record.businessId !in notified }
+        if (unnotified.isEmpty()) return
+        val payloads = firstSaleNotificationPayloadFactory.create(unnotified.map { it.record })
+        val rows = unnotified.map {
             NotificationRow(
                 businessId = it.record.businessId,
                 businessDate = it.record.businessDate,
