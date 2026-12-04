@@ -126,6 +126,7 @@ class RevenueIngestWriter(
                 businessId = it.businessId,
                 businessDate = it.businessDate,
                 revenueId = approvalIds.getValue(it.key),
+                key = it.key,
                 requestIndex = it.index,
                 payloadJson = jsonMapper.writeValueAsString(payloads.getValue(it)),
             )
