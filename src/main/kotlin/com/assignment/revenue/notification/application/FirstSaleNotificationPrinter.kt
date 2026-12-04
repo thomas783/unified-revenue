@@ -9,6 +9,7 @@ import io.micrometer.core.instrument.Timer
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.json.JsonMapper
+import tools.jackson.module.kotlin.readValue
 import java.time.Duration
 
 /**
@@ -37,7 +38,7 @@ class FirstSaleNotificationPrinter(
     @Transactional
     fun printIfPending(id: Long): Boolean {
         val notification = firstSaleNotificationRepository.findPendingForUpdate(id) ?: return false
-        val payload = jsonMapper.readValue(notification.payload, FirstSaleNotificationPayload::class.java)
+        val payload = jsonMapper.readValue<FirstSaleNotificationPayload>(notification.payload)
         notificationOutput.print(id.toString(), payload.toMessage())
         firstSaleNotificationRepository.markPrinted(id)
         val printedAt = firstSaleNotificationRepository.findPrintedAt(id)
