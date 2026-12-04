@@ -69,6 +69,8 @@ B를 택할 때의 세부 쟁점:
 
 결정(2026-12-03, 사용자): B. 원본 매출 행을 입금예정일 없이 먼저 커밋하고, 입금예정일은 비어 있는 행을 주기적으로 조회하는 별도 작업((2) 방식)으로 채웁니다. 상태 컬럼과 시도 횟수, 설정 가능한 지연으로 느린 저장을 재현하는 세부는 위 제안을 따릅니다. 기준일은 business_date입니다([S-06](./02-spec-ambiguities.md#s-06-입금예정일의-기준일과-채널이-준-날짜)). 사용자는 2026-12-03에 원본 행을 바로 커밋하고 입금예정일은 별도 스케줄러로 계산한다는 방향을 다시 확인했습니다.
 
+구현(2026-12-04): 1초마다 PENDING 행을 묶음(기본 1,000행)으로 `FOR UPDATE SKIP LOCKED`로 잠가 계산하고, 행마다 기본키로 갱신합니다. 시도 횟수(`deposit_attempts`)는 계산할 때마다 늘고, 계산 자체에는 실패 경로가 없으므로 FAILED는 외부 조회 같은 실패 원인이 생길 때를 위해 스키마에만 둡니다. `deposit.enrichment.simulated-delay`로 묶음마다 지연을 더해 느린 저장을 재현하며, 보강이 18분의 1로 느려져도 첫 매출 알림 p95가 그대로인 것을 측정했습니다([10](./10-load-test.md) 8절).
+
 상태: 결정
 
 ### D-02 콘솔 출력 정확히 1회
@@ -124,7 +126,12 @@ A를 택할 때 트랜잭션에서 주의할 점:
 - 남는 위험은 출력한 직후, 출력 기록을 커밋하기 전에 프로세스가 멈추는 구간입니다. 이때는 재시작한 뒤 같은 알림이 한 번 더 출력됩니다. 이 구간과 대응을 README에 적습니다.
 - 디스패처를 깨우는 방식은 보류했습니다(사용자, 2026-12-03). 사용자가 메시지 큐를 둘지 검토하고 있으므로, 주기 조회, 커밋 직후 실행, PostgreSQL LISTEN/NOTIFY, 메시지 큐 가운데 무엇으로 할지는 그 결정과 함께 정합니다. 어느 방식이든 지연 목표(10초) 안에 들어야 합니다.
 
-상태: 결정. 디스패처를 깨우는 방식은 메시지 큐 검토와 함께 보류했습니다.
+- 깨우는 방식(2026-12-04, 사용자): 메시지 큐 없이 적재 트랜잭션의 커밋 리스너(`@TransactionalEventListener(AFTER_COMMIT)`, `@Async`)가 그 트랜잭션이 만든 행을 바로 출력하고, 리스너가 놓친 행은 5초 주기 조회가 출력합니다. 행 하나마다 트랜잭션 하나로 `FOR UPDATE SKIP LOCKED`로 잠그고, 출력한 뒤 `printed_at`을 기록합니다. 첫 매출 판정은 적재 트랜잭션의 유일 제약이 하고, 리스너는 출력만 합니다. 리스너에서 다시 판정하면 인스턴스 여러 개가 동시에 첫 매출로 볼 수 있기 때문입니다. 측정 결과는 [10](./10-load-test.md) 7절에 있습니다.
+
+- 연결 경합 대응(2026-12-04, 사용자): 첨두에서 적재가 DB 연결 풀을 모두 써 디스패처가 출력하지 못하는 것을 측정으로 확인했습니다([10](./10-load-test.md) 7.4절). 배경 작업마다 전용 연결 풀을 두는 대신, 적재 트랜잭션의 동시 실행 수를 연결 풀보다 작게 제한해(`revenue.ingest.max-concurrent-writes`, 기본 8) 배경 작업 몫의 연결을 남깁니다. 한도를 넘는 적재는 기다립니다. 규모가 커지면 API 인스턴스와 워커 인스턴스로 역할을 나누는 것을 다음 단계로 둡니다.
+- 첨두 대응(2026-12-04, 사용자): 행마다 커밋하는 출력을 그대로 두고, 첨두에서 목표를 넘는 것은 단일 인스턴스의 용량 한계로 문서에 밝힙니다. 여러 행을 한 트랜잭션으로 출력하면 첨두는 빨라지지만, 출력 뒤 커밋 전에 멈췄을 때 다시 출력되는 행이 한 건에서 묶음 크기로 늘어 누락과 중복을 모두 막는다는 결정(H-18)에서 멀어지기 때문입니다. 용량 수치는 [10](./10-load-test.md) 7.6절에 있습니다.
+
+상태: 결정. 메시지 큐는 도입하지 않았습니다. 필요해지면 아웃박스 행을 브로커로 보내는 릴레이를 덧붙입니다(E-2). 첨두에서 목표를 넘는 것은 용량 한계로 두었습니다(위 첨두 대응).
 
 ### D-03 멱등 배치 적재와 JPA
 
@@ -338,7 +345,7 @@ DB 제약 사전 검사(2026-12-03, 사용자): 저장은 요청 하나에 트�
 
 제안(미확정): 건수는 A의 카운터(source, revenue_type, 결과 태그)로 노출하고, 지연은 DB에 남긴 시각(received_at, committed_at, printed_at, deposit_calculated_at)으로 계산합니다. 부하 테스트 스크립트와 구간별 p95 결과를 README에 첨부하고, 측정 조건(요청 수, 동시성, 설정한 저장 지연)을 함께 적습니다.
 
-결정(2026-12-03, 사용자, 지표 정의): 위 제안대로 합니다. "채널별" 건수의 단위는 [S-16](./02-spec-ambiguities.md#s-16-채널의-단위)에 따라 revenue_type 3개입니다. 적재 API에서 구현한 지표는 `revenue.ingest.records`(태그 revenue_type, result), `first.sale.notifications.enqueued`, `revenue.ingest.retries`입니다. 알림 대기 행 카운터는 처음에 `first.sale.notifications.created`로 지었습니다. 그런데 OpenMetrics가 카운터의 `_created` 접미사를 생성 시각 용도로 예약해 두어서, Prometheus에서 `first_sale_notifications_total`로 바뀌어 나왔습니다. 그래서 이름을 `enqueued`로 바꿨습니다.
+결정(2026-12-03, 사용자, 지표 정의): 위 제안대로 합니다. "채널별" 건수의 단위는 [S-16](./02-spec-ambiguities.md#s-16-채널의-단위)에 따라 revenue_type 3개입니다. 적재 API에서 구현한 지표는 `revenue.ingest.records`(태그 revenue_type, result), `first.sale.notifications.enqueued`, `revenue.ingest.retries`입니다. 디스패처를 만든 뒤(2026-12-04) 알림 출력 건수 `first.sale.notifications.printed`(태그 revenue_type)와 지연 타이머 `first.sale.notification.latency`(저장 기준), `first.sale.notification.latency.from.received`(요청 수신 기준), 입금예정일 보강 건수 `deposit.dates.calculated`(태그 table, result)를 더했습니다. 알림 대기 행 카운터는 처음에 `first.sale.notifications.created`로 지었습니다. 그런데 OpenMetrics가 카운터의 `_created` 접미사를 생성 시각 용도로 예약해 두어서, Prometheus에서 `first_sale_notifications_total`로 바뀌어 나왔습니다. 그래서 이름을 `enqueued`로 바꿨습니다.
 
 상태: 결정
 

@@ -196,16 +196,19 @@ erDiagram
 여러 인스턴스가 동시에 같은 경로를 실행해도 결과가 같도록, 한 번만 일어나야 하는 처리는 모두 DB 제약이나 행 잠금으로 보장합니다(D-07). 적재는 INSERT만 하므로 이미 저장된 행을 잠그지 않습니다.
 
 1. 적재(요청 하나가 트랜잭션 하나)
+   - 적재 트랜잭션은 동시에 최대 `revenue.ingest.max-concurrent-writes`개(기본 8)만 실행합니다. DB 연결 풀(10)의 나머지는 디스패처 같은 배경 작업 몫입니다(D-02).
    - 레코드를 검증합니다. `status`가 APPROVED나 CANCELED가 아니면 그 레코드만 INVALID로 응답하고 지표로 셉니다(E-10, D-05).
    - APPROVED는 `INSERT INTO revenue (…) VALUES (…), (…) ON CONFLICT (source, source_txn_id) DO NOTHING RETURNING …`로, CANCELED는 같은 방식으로 `revenue_claim`에 한 번에 넣습니다.
    - 데드락을 막으려고 넣는 순서를 고정합니다. 테이블은 `revenue` → `revenue_claim` → `first_sale_notification` 순서로 쓰고, 각 INSERT의 행은 유일 키 순서로 정렬합니다(`revenue`, `revenue_claim`은 (source, source_txn_id), `first_sale_notification`은 (business_id, business_date)). `ON CONFLICT`는 같은 키를 넣은 다른 트랜잭션이 아직 진행 중이면 그 트랜잭션이 끝나기를 기다리므로, 요청마다 키를 잡는 순서가 다르면 서로 기다리다 데드락이 날 수 있기 때문입니다. 그래도 데드락(`40P01`)이나 직렬화 오류(`40001`)가 나면 요청 트랜잭션 전체를 횟수 제한을 두고 다시 실행합니다. 모든 쓰기가 `ON CONFLICT`라 다시 실행해도 결과가 같습니다.
    - 들어가지 않은 레코드(이미 있는 키)는 저장된 행을 잠금 없이 읽어 비교합니다. 내용이 같으면 중복으로 응답합니다. 내용이 다르면 저장하지 않고 충돌로 응답하며, 로그(`card_number` 같은 민감 필드 제외)와 지표로 셉니다(E-8).
    - 새로 저장된 승인 가운데 3.3절 조건을 만족하는 것으로 `INSERT INTO first_sale_notification (…) SELECT … WHERE NOT EXISTS (같은 키의 클레임) ON CONFLICT (business_id, business_date) DO NOTHING`을 실행합니다. 같은 요청 안에 같은 사업장·영업일이 여러 건이면, 클레임이 있는 승인을 먼저 거른 뒤 남은 승인 가운데 배열 순서상 첫 건을 SQL에서 고릅니다(S-03, S-12). `SELECT DISTINCT ON (business_id, business_date) … ORDER BY business_id, business_date, 배열 순번`으로 고르므로 (business_id, business_date) 순서로 넣는 잠금 순서도 유지됩니다. 후보를 먼저 하나로 줄인 뒤 클레임을 거르면 클레임이 있는 승인이 자리를 차지해 같은 요청의 다른 승인으로 알리지 못하므로, 이 순서를 지킵니다(PR #9 리뷰).
    - 승인과 같은 키의 취소가 다른 인스턴스에서 동시에 커밋되면, 승인 쪽에서 클레임이 보이지 않아 알림이 나갈 수 있습니다. 이 경우는 "알린 뒤 취소된 경우"와 같게 다루고 다시 알리지 않습니다(S-12).
-2. 알림 디스패처(실행 방식은 메시지 큐 검토와 함께 보류, D-02)
-   - `SELECT … FROM first_sale_notification WHERE printed_at IS NULL ORDER BY id LIMIT :n FOR UPDATE SKIP LOCKED`로 행을 나눠 가져가 출력한 뒤, 같은 트랜잭션에서 `printed_at`을 채우고 커밋합니다.
+2. 알림 디스패처(D-02)
+   - 적재 트랜잭션이 커밋되면 커밋 리스너가 그 트랜잭션이 만든 행의 id로 출력을 시도합니다. 리스너가 놓친 행은 5초 주기 조회(`WHERE printed_at IS NULL ORDER BY id LIMIT :n`)가 찾습니다.
+   - 행마다 `SELECT … WHERE id = :id AND printed_at IS NULL FOR UPDATE SKIP LOCKED`로 잠그고, 출력한 뒤 같은 트랜잭션에서 `printed_at = clock_timestamp()`를 채우고 커밋합니다. 리스너, 주기 조회, 다른 인스턴스가 같은 행을 잡아도 하나만 출력합니다.
    - 출력하고 커밋하기 전에 프로세스가 멈추면 행 잠금이 풀리고 `printed_at`은 NULL로 남아, 다른 인스턴스가 다시 출력합니다. 이 구간에서만 중복 출력이 생길 수 있습니다(D-02).
 3. 입금예정일 보강 스케줄러(D-01)
+   - 1초마다 돌고, 묶음(기본 1,000행) 하나가 트랜잭션 하나입니다. 계산 결과는 행마다 기본키로 갱신합니다. 스케줄러 스레드는 둘이라 알림 출력의 주기 조회와 서로 기다리지 않습니다.
    - 두 테이블 각각에서 `SELECT id, business_date … WHERE deposit_status = 'PENDING' ORDER BY id LIMIT :n FOR UPDATE SKIP LOCKED`로 가져와 `holiday`를 참고해 계산한 뒤 `deposit_date`, `deposit_status`, `deposit_calculated_at`을 채웁니다.
    - 계산은 기준일 다음 날부터 입금예정일이 정해질 때까지 날짜를 하루씩 넘깁니다. 이 구간이 공휴일 데이터가 없는 연도에 닿으면 `deposit_date`를 채우지 않고 `deposit_status`를 WAITING_CALENDAR로 바꾸며, 로그와 지표로 드러냅니다(E-11). 이때 데이터가 없던 연도를 `deposit_waiting_year`에 적습니다. 이 행들은 PENDING 부분 인덱스에서 빠지므로, 다음 조회에서 대기열 맨 앞을 막지 않습니다.
    - 보강 스케줄러는 주기마다 공휴일이 적재된 연도 목록(`SELECT DISTINCT EXTRACT(YEAR FROM holiday_date) FROM holiday`)을 읽고, `deposit_waiting_year`가 그 목록에 든 대기 행만 `ORDER BY id LIMIT :n FOR UPDATE SKIP LOCKED`로 골라 PENDING으로 되돌립니다. 되돌리는 일을 공휴일 마이그레이션에 한 번 맡기지 않고 주기 작업으로 두므로, 롤링 배포 중 마이그레이션과 동시에 대기 상태가 된 행도 다음 주기에 돌아옵니다. 데이터가 여전히 없는 연도의 행은 조회되지 않아 다른 행을 막지 않습니다.
