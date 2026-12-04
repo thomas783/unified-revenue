@@ -1,4 +1,4 @@
-package com.assignment.revenue.ingest.persistence
+package com.assignment.revenue.record.persistence
 
 import jakarta.persistence.Column
 import jakarta.persistence.Entity

@@ -7,7 +7,7 @@ import com.assignment.revenue.deposit.persistence.DepositTargetRepository
 import com.assignment.revenue.deposit.persistence.HolidayRepository
 import com.assignment.revenue.deposit.persistence.RevenueClaimRepository
 import com.assignment.revenue.deposit.persistence.RevenueRepository
-import com.assignment.revenue.ingest.persistence.RevenueBaseEntity
+import com.assignment.revenue.record.persistence.RevenueBaseEntity
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.Limit

@@ -1,4 +1,4 @@
-package com.assignment.revenue.deposit.domain
+package com.assignment.revenue.record.domain
 
 /** 입금예정일 보강 상태(docs/ERD.md 3.2절). 컬럼의 CHECK 제약과 같은 값이다. */
 enum class DepositStatus {

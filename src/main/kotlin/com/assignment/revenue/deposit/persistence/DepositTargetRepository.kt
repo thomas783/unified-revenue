@@ -1,6 +1,6 @@
 package com.assignment.revenue.deposit.persistence
 
-import com.assignment.revenue.ingest.persistence.RevenueBaseEntity
+import com.assignment.revenue.record.persistence.RevenueBaseEntity
 import jakarta.persistence.LockModeType
 import jakarta.persistence.QueryHint
 import org.springframework.data.domain.Limit
@@ -22,7 +22,7 @@ interface DepositTargetRepository<T : RevenueBaseEntity> : JpaRepository<T, Long
     @QueryHints(QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
     @Query(
         "select r from #{#entityName} r " +
-            "where r.depositStatus = com.assignment.revenue.deposit.domain.DepositStatus.PENDING order by r.id",
+            "where r.depositStatus = com.assignment.revenue.record.domain.DepositStatus.PENDING order by r.id",
     )
     fun findPendingForUpdate(limit: Limit): List<T>
 
@@ -30,7 +30,7 @@ interface DepositTargetRepository<T : RevenueBaseEntity> : JpaRepository<T, Long
     @QueryHints(QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
     @Query(
         "select r from #{#entityName} r " +
-            "where r.depositStatus = com.assignment.revenue.deposit.domain.DepositStatus.WAITING_CALENDAR " +
+            "where r.depositStatus = com.assignment.revenue.record.domain.DepositStatus.WAITING_CALENDAR " +
             "and r.depositWaitingYear in :years order by r.id",
     )
     fun findWaitingCalendarForUpdate(years: Collection<Int>, limit: Limit): List<T>
