@@ -1,6 +1,6 @@
 # ERD와 테이블 설계
 
-> 상태: 결정 (2026-12-03). 결정 문서([02](./02-spec-ambiguities.md), [03](./03-design-considerations.md))에서 정한 내용을 테이블 구조로 옮긴 문서입니다. 7절의 E-1~E-10은 사용자가 정했고, E-11과 5절의 적재 순서 규칙은 PR #7 리뷰의 지적을 반영해 정했습니다. 제출하는 스키마의 원본은 Flyway 마이그레이션 SQL(`src/main/resources/db/migration/V1__create_schema.sql`, 공휴일은 `V2__insert_holidays_2026_2027.sql`, 사업장 기본키 이름 변경은 `V3__rename_business_id_to_id.sql`)이며, 이 문서는 그 설계 근거입니다.
+> 상태: 결정 (2026-12-03, 2026-12-04 갱신). 결정 문서([02](./02-spec-ambiguities.md), [03](./03-design-considerations.md))에서 정한 내용을 테이블 구조로 옮긴 문서입니다. 7절의 E-1~E-10은 사용자가 정했고, E-11과 5절의 적재 순서 규칙은 PR #7 리뷰의 지적을 반영해 정했습니다. 제출하는 스키마의 원본은 Flyway 마이그레이션 SQL(`src/main/resources/db/migration/V1__create_schema.sql`, 공휴일은 `V2__insert_holidays_2026_2027.sql`, 사업장 기본키 이름 변경은 `V3__rename_business_id_to_id.sql`)이며, 이 문서는 그 설계 근거입니다.
 
 ## 1. 설계 근거
 
@@ -108,7 +108,7 @@ erDiagram
 | `created_at` | `timestamptz` | N | 행을 저장한 시각. "적재 완료"(원본 커밋)의 근사값으로 지연 측정에 씁니다(S-01). |
 | `deposit_status` | `varchar(20)` | N | PENDING(기본값), DONE, FAILED(D-01), WAITING_CALENDAR(계산에 필요한 연도의 공휴일 데이터가 아직 없음, E-11) |
 | `deposit_date` | `date` | Y | 입금예정일. 보강 전에는 NULL입니다. |
-| `deposit_attempts` | `int` | N | 보강 시도 횟수(기본값 0). 상한을 넘으면 FAILED로 둡니다. |
+| `deposit_attempts` | `int` | N | 보강 시도 횟수(기본값 0). 계산할 때마다 1씩 늘어납니다. 지금은 계산에 실패 경로가 없어 FAILED로 바꾸는 상한을 두지 않았습니다(D-01). |
 | `deposit_waiting_year` | `int` | Y | WAITING_CALENDAR일 때, 공휴일 데이터가 없어 계산하지 못한 연도. 다른 상태에서는 NULL입니다(E-11). |
 | `deposit_calculated_at` | `timestamptz` | Y | 입금예정일을 채운 시각(D-06) |
 
@@ -171,7 +171,7 @@ erDiagram
 | `holiday_date` | `date` | N | 관공서 공휴일(대체·임시공휴일, 선거일 포함) |
 | `name` | `varchar(50)` | N | 공휴일 이름 |
 
-공휴일은 기준 데이터이므로 운영 마이그레이션에 넣습니다. 2026년 목록은 [04](./04-domain-notes.md) T03에 출처와 함께 있습니다. 2026년 말 영업일의 입금예정일은 2027년으로 넘어가므로, 2027년 목록도 첫 마이그레이션에 함께 넣었습니다(E-6). 2027년 목록은 우주항공청 「2027년 월력요항」(2026-06-29 발표)과 한국천문연구원 천문우주지식정보 달력자료로 확인했고, 공휴일 24일이 보도자료의 수와 맞습니다. 다음 연도 목록은 매년 연말 전에 새 마이그레이션으로 추가합니다.
+공휴일은 기준 데이터이므로 운영 마이그레이션에 넣습니다. 2026년 목록은 [04](./04-domain-notes.md) T03에 출처와 함께 있습니다. 2026년 말 영업일의 입금예정일은 2027년으로 넘어가므로, 2027년 목록도 공휴일 마이그레이션(V2)에 함께 넣었습니다(E-6). 2027년 목록은 우주항공청 「2027년 월력요항」(2026-06-29 발표)과 한국천문연구원 천문우주지식정보 달력자료로 확인했고, 공휴일 24일이 보도자료의 수와 맞습니다. 다음 연도 목록은 매년 연말 전에 새 마이그레이션으로 추가합니다.
 
 2026-12-03에 Flyway에는 DDL만 두고 공휴일을 따로 넣는 방식(repeatable 마이그레이션 `db/reference/R__holidays.sql`, 또는 시작할 때 데이터 파일을 연도 단위로 동기화하는 ApplicationRunner)을 검토했습니다. 사용자가 지금 방식(연도마다 versioned 마이그레이션)을 유지하기로 했습니다.
 
@@ -179,7 +179,7 @@ erDiagram
 
 ## 4. 제약과 인덱스
 
-| 테이블 | 이름(예정) | 정의 | 용도 |
+| 테이블 | 이름 | 정의 | 용도 |
 |---|---|---|---|
 | `revenue` | `uk_revenue_source_txn` | UNIQUE (`source`, `source_txn_id`) | 같은 승인의 중복 적재 방지. `ON CONFLICT`의 기준 |
 | `revenue` | `ix_revenue_deposit_pending` | (`id`) WHERE `deposit_status` = 'PENDING' | 보강을 기다리는 행만 담는 부분 인덱스. 보강이 끝난 행이 쌓여도 크기가 늘지 않습니다. |
@@ -189,7 +189,7 @@ erDiagram
 | `first_sale_notification` | `uk_first_sale_business_date` | UNIQUE (`business_id`, `business_date`) | 사업장·영업일마다 대기 행 하나. 동시 요청과 재전송에서 알림 중복을 막습니다. |
 | `first_sale_notification` | `ix_first_sale_unprinted` | (`id`) WHERE `printed_at` IS NULL | 출력을 기다리는 행만 담는 부분 인덱스 |
 | `first_sale_notification` | FK | `revenue_id` → `revenue.id` | |
-| `revenue`, `revenue_claim` | CHECK | `revenue_type`, `deposit_status`, `claim_type` 값 목록 | E-5. `source`에는 두지 않습니다. |
+| `revenue`, `revenue_claim` | CHECK | `revenue_type`, `deposit_status`, `claim_type` 값 목록, `deposit_status`와 `deposit_date`·`deposit_waiting_year`의 짝 | E-5. `source`에는 두지 않습니다. |
 
 ## 5. 주요 쓰기·조회 경로
 

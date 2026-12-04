@@ -1,6 +1,6 @@
 # 기술 스택
 
-> 상태: 결정 (2026-12-03). 사용자가 2026-12-03에 기술 스택을 정했고, 오케스트레이터가 같은 날 버전과 호환성을 공식 출처로 확인해 고정값을 정했습니다. 2026-12-02 초안의 선택지 비교는 이 문서의 커밋 이력에 남아 있습니다.
+> 상태: 결정 (2026-12-03, 2026-12-04 갱신). 사용자가 2026-12-03에 기술 스택을 정했고, 오케스트레이터가 같은 날 버전과 호환성을 공식 출처로 확인해 고정값을 정했습니다. 2026-12-02 초안의 선택지 비교는 이 문서의 커밋 이력에 남아 있습니다.
 
 > 확인 일자: 2026-12-02(1차 조사), 2026-12-03(결정 시점 재확인과 추가 도구 조사). 버전, 지원 종료일, 호환성은 출처에서 직접 확인한 값이고, 출처 목록은 문서 끝에 있습니다. 코드를 실행해 확인하지 못한 호환성은 "확인 필요"로 표시하고 [14절](#14-확인-필요)에 모았습니다.
 
@@ -54,7 +54,7 @@ Spring Boot BOM이 관리하는 의존성(Kotlin, Hibernate, Flyway, Testcontain
 
 - 4.2를 고른 근거: 지원 기간이 가장 길고, Spring Initializr의 기본값이라 생성한 골격을 그대로 쓸 수 있습니다.
 - 감수한 위험: 4.2.0은 라인의 첫 릴리스입니다. 4.2.0에서 막히는 결함을 만나면 4.1.3으로 내리고, 그 경위를 [07](./07-ai-review-log.md)이나 README에 남깁니다.
-- 4.2에서 이 과제와 관련된 변경은 `RestTemplate` 지원의 deprecation 정도입니다. 테스트에서 HTTP를 호출할 때는 `TestRestTemplate` 대신 `RestTestClient`를 씁니다.
+- 4.2에서 이 과제와 관련된 변경은 `RestTemplate` 지원의 deprecation 정도입니다. 테스트에서 HTTP를 호출할 때는 JDK `java.net.http.HttpClient`로 요청 본문 문자열을 그대로 보냅니다.
 
 ### 3.2 4.2.0 BOM이 관리하는 주요 버전
 
@@ -82,7 +82,7 @@ Spring Boot BOM이 관리하는 의존성(Kotlin, Hibernate, Flyway, Testcontain
 
 - Spring Boot 4.x가 요구하는 하한은 Kotlin 2.2입니다. 4.2.0 BOM은 2.4.21을 관리하고, Initializr는 `kotlin("jvm")`, `kotlin("plugin.spring")`, `kotlin("plugin.jpa")`를 모두 2.4.21로 생성합니다. Kotlin Gradle 플러그인 버전은 BOM이 정하지 않으므로 `plugins` 블록에 같은 값을 적습니다.
 - Spring Framework 7.0부터 nullness 애너테이션이 JSpecify로 바뀌었습니다. 릴리스 노트는 "Spring Framework Kotlin APIs nullability may have changed, requiring code changes in Kotlin projects."라고 경고합니다. 추론: Boot 3 기준으로 쓰인 Kotlin 예제는 nullability 때문에 그대로 컴파일되지 않을 수 있습니다.
-- Initializr 골격에는 `@Entity`를 open으로 만드는 `allOpen` 설정이 없습니다. 지연 로딩 프록시가 필요한 구조인지에 따라 추가 여부를 정합니다.
+- Initializr 골격에는 `@Entity`를 open으로 만드는 `allOpen` 설정이 없어서, JPA 엔티티를 open으로 컴파일하도록 `build.gradle.kts`에 추가했습니다.
 
 ## 6. Boot 4에서 코드에 영향을 주는 변경
 
@@ -143,7 +143,7 @@ Spring Boot BOM이 관리하는 의존성(Kotlin, Hibernate, Flyway, Testcontain
 
 ## 8. 스키마 관리: Flyway와 `ddl-auto=validate` (TS-6)
 
-- 마이그레이션 파일은 `src/main/resources/db/migration`에 `V1__init.sql`부터 차례로 둡니다. 이 파일들이 §5가 요구하는 "테이블 스키마"이며, README에서 경로와 테이블별 역할을 안내합니다.
+- 마이그레이션 파일은 `src/main/resources/db/migration`에 `V1__create_schema.sql`(스키마), `V2__insert_holidays_2026_2027.sql`(공휴일), `V3__rename_business_id_to_id.sql`(사업장 기본키 이름 변경)을 둡니다. 이 파일들이 §5가 요구하는 "테이블 스키마"이며, README에서 경로와 테이블별 역할을 안내합니다.
 - 의존성은 `spring-boot-starter-flyway`와 `org.flywaydb:flyway-database-postgresql`입니다. Flyway 10부터 DB 지원이 별도 모듈로 나뉘었으므로 DB 모듈이 빠지면 안 됩니다.
 - `spring.jpa.hibernate.ddl-auto=validate`로 두어, 엔티티와 마이그레이션이 어긋나면 애플리케이션 시작 단계에서 드러나게 합니다. Spring Boot how-to 문서는 스키마 생성 수단을 하나만 쓰라고 권하므로 `schema.sql`은 쓰지 않습니다.
 - Flyway 12.11.0은 12.x의 마지막 릴리스이고 13.x가 따로 나와 있지만, Boot BOM이 관리하는 버전을 그대로 씁니다. 13.13.0도 PostgreSQL 18까지만 검증하므로 올릴 이유가 없습니다.
@@ -174,7 +174,7 @@ Spring Boot BOM이 관리하는 의존성(Kotlin, Hibernate, Flyway, Testcontain
 - `SpringExtension`은 `@ApplyExtension(SpringExtension::class)`로 통합 테스트에만 적용합니다. 6.1.3부터 상위 클래스의 애너테이션도 찾으므로, 통합 테스트용 추상 기반 클래스에 한 번만 붙일 수 있습니다. 추론: 프로젝트 설정에 전역으로 등록하면 단위 스펙에도 Spring 확장이 적용되므로 그렇게 하지 않습니다.
 - 생성자 주입은 `@ApplyExtension`이나 프로젝트 설정으로 확장을 등록했을 때만 동작합니다. 스펙 안에서 `extensions`를 재정의하는 방식으로는 생성자 주입이 되지 않습니다.
 - 프로젝트 설정 클래스가 필요하면 `io.kotest.provided.ProjectConfig`에 둡니다. Kotest 6은 클래스패스 스캔을 없앴기 때문에, 위치가 틀리면 아무 경고 없이 무시됩니다.
-- 트랜잭션 주의: 기본 모드에서는 리프 테스트마다 트랜잭션을 열고 롤백합니다. `BehaviorSpec`에서 리프는 `then`이므로, `given`과 `when` 본문에서 쓴 데이터는 테스트 트랜잭션 밖에서 실행되어 롤백되지 않습니다(Kotest 소스에서 추론). 동시성 테스트는 어차피 테스트 트랜잭션 없이 실제 커밋을 확인해야 하므로, 통합 테스트는 각 시나리오가 시작할 때 테이블을 비우는 방식으로 격리합니다(제안, 구현 단계에서 확정).
+- 트랜잭션 주의: 기본 모드에서는 리프 테스트마다 트랜잭션을 열고 롤백합니다. `BehaviorSpec`에서 리프는 `then`이므로, `given`과 `when` 본문에서 쓴 데이터는 테스트 트랜잭션 밖에서 실행되어 롤백되지 않습니다(Kotest 소스에서 추론). 동시성 테스트는 어차피 테스트 트랜잭션 없이 실제 커밋을 확인해야 하므로, 통합 테스트는 각 시나리오가 시작할 때 테이블을 비우는 방식으로 격리합니다(구현에서 이 방식으로 확정).
 - 확인 필요: `kotest-extensions-spring` 6.2.7은 Spring 5.3.39를 기준으로 컴파일되었고, Kotest가 Spring 7이나 Boot 4와의 호환을 문서로 밝힌 적은 없습니다. 바이트코드로 확인한 결과 확장이 호출하는 Spring API는 7.1.0에 모두 그대로 있고, Boot 4와 Kotest 6.1.2를 함께 쓴 사용 사례(이슈 #5666)도 있습니다. 프로젝트 골격 PR에서 스모크 테스트로 확인합니다.
 
 ### 10.2 테스트 데이터: §2 샘플과 Kotest Arb (TS-10)
@@ -195,8 +195,8 @@ Spring Boot BOM이 관리하는 의존성(Kotlin, Hibernate, Flyway, Testcontain
 ### 10.4 부하 테스트: k6 2.4.0 (TS-11)
 
 - k6를 로컬에 설치하지 않고 Docker 이미지 `grafana/k6:2.4.0`으로 실행합니다. 2.4.0은 2026-11-12에 나온 최신 버전이고, k6 2.x는 2026-05-11에 GA가 되었습니다. 스크립트는 `load-test/` 디렉터리에 둡니다.
-- 컨테이너 안의 k6는 호스트에서 실행 중인 애플리케이션에 `host.docker.internal`로 접근합니다(Docker Desktop 문서). 작업 환경의 Docker 컨텍스트는 Docker Desktop(`desktop-linux`)입니다.
-- 통과 기준은 스크립트의 `thresholds`(예: `http_req_duration: ['p(95)<...']`)에 적습니다. 기준을 넘으면 k6가 종료 코드 99로 끝납니다.
+- k6는 애플리케이션, PostgreSQL과 같은 Docker 네트워크의 컨테이너로 띄워 직접 접속합니다. `host.docker.internal`로 호스트의 애플리케이션에 접속하면 Docker Desktop 네트워크 프록시 때문에 결과가 흔들렸습니다([10](./10-load-test.md) 2절). 작업 환경의 Docker 컨텍스트는 Docker Desktop(`desktop-linux`)입니다.
+- 통과 기준은 스크립트(`thresholds`)에 두지 않고, 결과는 [10](./10-load-test.md)에서 해석합니다.
 - 주의: k6가 재는 것은 HTTP 요청의 지연입니다. §1과 §4의 p95는 "적재 → 알림 출력" 지연이므로 애플리케이션 안에서 Micrometer로 재야 합니다. 무엇을 어느 구간으로 잴지는 [03](./03-design-considerations.md)의 D-06에서 정합니다.
 - k6의 Prometheus remote write 출력(`experimental-prometheus-rw`)은 실험 기능이고 2.4.0에서 deprecated 되어 3.0에서 제거될 예정이므로 쓰지 않습니다. k6 결과는 종료 요약으로 보고, 애플리케이션 지표는 Prometheus가 수집합니다.
 
@@ -204,7 +204,7 @@ Spring Boot BOM이 관리하는 의존성(Kotlin, Hibernate, Flyway, Testcontain
 
 - `spring-boot-starter-actuator`가 Micrometer(1.18.0)를 함께 가져오므로, Prometheus용으로는 `io.micrometer:micrometer-registry-prometheus`(runtimeOnly)만 추가합니다. 둘 다 Initializr가 생성합니다.
 - 노출하는 엔드포인트는 `management.endpoints.web.exposure.include=health,prometheus`로 제한합니다. 기본값은 `health`뿐이고, Spring Boot 문서는 민감한 정보가 없는지 확인한 뒤 노출하라고 경고합니다. 수집 경로는 `/actuator/prometheus`입니다.
-- p95를 Prometheus에서 계산하려면 해당 타이머에 `management.metrics.distribution.percentiles-histogram`을 켭니다. 그래야 `histogram_quantile`에 필요한 `_bucket` 시계열이 나옵니다. 클라이언트 쪽 percentile은 여러 값을 합산할 수 없으므로 쓰지 않습니다.
+- p95를 Prometheus에서 계산하려면 해당 타이머를 `publishPercentileHistogram()`으로 등록합니다(`FirstSaleNotificationPrinter`). 그래야 `histogram_quantile`에 필요한 `_bucket` 시계열이 나옵니다. 클라이언트 쪽 percentile은 여러 값을 합산할 수 없으므로 쓰지 않습니다.
 - 지표는 `MeterRegistry`로 코드에서 직접 등록합니다. `@Timed`·`@Counted`를 쓰려면 `spring-boot-starter-aspectj`와 `management.observations.annotations.enabled=true`가 필요하므로, 애너테이션 방식은 필요해질 때 근거와 함께 제안합니다.
 - 통합 테스트에서 Prometheus 출력을 확인하려면 테스트 클래스에 `@AutoConfigureMetrics`를 붙입니다. `@SpringBootTest`는 기본적으로 메모리 레지스트리만 만들기 때문입니다.
 - Prometheus 서버는 `compose.yaml`에 `prom/prometheus:v3.13.5`로 띄웁니다. 3.13은 현재 LTS(2027-07-31까지 지원)이고, 최신 안정 버전 3.16은 LTS가 아니라 2026-12-16에 지원이 끝납니다. 설정 파일은 `/etc/prometheus/prometheus.yml`에 마운트하고, `scrape_interval`을 명시하고(기본값 1분), 수집 대상은 `host.docker.internal:8080`의 `/actuator/prometheus`로 둡니다(기본 경로는 `/metrics`).
@@ -217,7 +217,7 @@ Spring Boot BOM이 관리하는 의존성(Kotlin, Hibernate, Flyway, Testcontain
 - 필요한 것은 Docker CLI와 Docker Compose 2.2.0 이상입니다. 작업 환경에는 Docker CLI 29.2.0과 Compose v5.0.2가 있습니다. 2026-12-03에 확인했을 때 Docker 데몬은 꺼져 있었으므로, 엔진 버전은 데몬을 켠 뒤 확인합니다.
 - 추론: 애플리케이션을 여러 번 다시 띄우며 개발할 때는 `spring.docker.compose.lifecycle-management=start-only`로 두면 DB를 매번 멈추지 않아도 됩니다. 필요해지면 적용합니다.
 
-## 13. 예정 의존성
+## 13. 의존성
 
 Initializr(Boot 4.2.0, Kotlin, Java 21)가 생성한 골격에서 아래만 바꿉니다. 버전이 없는 항목은 Boot BOM이 관리합니다.
 
@@ -240,11 +240,11 @@ Initializr(Boot 4.2.0, Kotlin, Java 21)가 생성한 골격에서 아래만 바�
 |---|---|---|
 | `kotest-extensions-spring` 6.2.7이 Spring Framework 7.1, Boot 4.2.0에서 동작하는지 | 통합 스펙에서 컨텍스트 로딩과 생성자 주입이 되는지 봅니다. | 동작합니다. `@ApplyExtension(SpringExtension::class)`로 컨텍스트가 뜨고, `JdbcTemplate`, `Clock`, `@LocalServerPort`가 생성자로 주입되었습니다. |
 | `kotest-runner-junit6`(JUnit 6.0.3 기준)이 Boot가 관리하는 JUnit Platform 6.1.3에서 스펙을 찾는지 | `./gradlew test`와 `--tests` 필터로 두 스펙이 모두 실행되는지 봅니다. | 찾습니다. `./gradlew test`는 두 스펙(검증 4건)을 모두 실행했고, `--tests '*TimeConfigSpec*'`는 그 스펙만 실행했습니다. |
-| Kotest에서 띄운 컨텍스트로 `@ServiceConnection` 컨테이너가 연결되는지 | 통합 스펙에서 Flyway 마이그레이션과 `ddl-auto=validate`가 통과하는지 봅니다. | 연결됩니다. Flyway가 Testcontainers의 PostgreSQL 18.7에 접속했습니다. 첫 스키마를 추가한 뒤 V1, V2와 샘플 사업장 시드가 적용되는 것을 `SchemaSpec`으로 확인했습니다. 엔티티가 아직 없어서 `validate`는 첫 엔티티를 만들 때 다시 봅니다. |
+| Kotest에서 띄운 컨텍스트로 `@ServiceConnection` 컨테이너가 연결되는지 | 통합 스펙에서 Flyway 마이그레이션과 `ddl-auto=validate`가 통과하는지 봅니다. | 연결됩니다. Flyway가 Testcontainers의 PostgreSQL 18.7에 접속했습니다. 첫 스키마를 추가한 뒤 V1, V2와 샘플 사업장 시드가 적용되는 것을 `SchemaSpec`으로 확인했습니다. `Business` 엔티티를 추가한 뒤 `ddl-auto=validate`도 통과합니다. |
 | `testcontainers-junit-jupiter`를 빼도 되는지 | 뺀 상태로 위 통합 스펙이 통과하는지 봅니다. | 빼도 됩니다. 이 의존성 없이 통합 스펙이 통과했습니다. |
 | Docker 엔진 버전과 Testcontainers 2.0.5의 연결 | 데몬을 켠 뒤 `docker version`과 통합 스펙 실행으로 봅니다. | Docker 엔진 29.2.0(API 1.53)에서 Testcontainers 2.0.5가 연결되었습니다. 같은 날 Docker Desktop을 업데이트한 뒤 엔진 29.10.1(API 1.57)에서도 테스트 4건이 모두 통과했습니다. |
-| Hibernate 7.4에서 Jackson 3만 있을 때 JSON 매퍼가 자동으로 선택되는지 | [03](./03-design-considerations.md) D-04에서 JSON 컬럼을 쓰기로 정했으므로, 첫 엔티티를 만들 때 봅니다. | 미확인 |
-| `Arb.bind`가 value class를 지원하는지 | value class를 쓰기로 정하면 확인합니다. | 미확인 |
+| Hibernate 7.4에서 Jackson 3만 있을 때 JSON 매퍼가 자동으로 선택되는지 | JSON 컬럼은 엔티티가 아니라 `JdbcTemplate` SQL(`?::jsonb`)로 다루기로 해서 확인하지 않았습니다. | 해당 없음 |
+| `Arb.bind`가 value class를 지원하는지 | value class를 쓰지 않아 확인하지 않았습니다. | 해당 없음 |
 
 이 밖에 다음을 함께 확인했습니다.
 

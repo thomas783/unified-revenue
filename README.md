@@ -6,7 +6,6 @@
 
 - 프로젝트 골격(Gradle 프로젝트, `compose.yaml`, 스모크 테스트, GitHub Actions CI)을 추가했습니다. 첫 Flyway 마이그레이션(스키마, 2026·2027년 공휴일)도 추가했습니다. 적재 API(`POST /api/v1/revenues`)를 추가했습니다. 알림 대기 행을 콘솔에 출력하는 디스패처도 추가했습니다. 입금예정일(+2 영업일)을 채우는 보강 스케줄러도 추가했습니다.
 - 기술 스택([docs/05-tech-stack.md](./docs/05-tech-stack.md))과 설계 쟁점([docs/03](./docs/03-design-considerations.md))은 대부분 정했습니다. 스펙 해석([docs/02](./docs/02-spec-ambiguities.md))은 현업 답변을 받은 뒤 남은 항목까지 결정했고, 주요 선택과 이유는 아래 "주요 선택" 절에 있습니다.
-- "(예정)"이 붙은 파일과 디렉터리는 아직 없습니다.
 
 ## 기술 스택
 
@@ -32,6 +31,7 @@
 | 알림 지연 기준 | §4의 "적재 완료 → 콘솔 출력 p95 10초". 적재 완료는 원본 행을 커밋한 시점 | 현업 답변이 §4를 기준으로 삼았고, 느린 입금예정일 계산을 이 구간 밖에 둘 수 있습니다. | S-01 |
 | 쓰기 경로 | 원본 행을 입금예정일 없이 먼저 커밋하고, 입금예정일은 별도 스케줄러가 채움 | 느린 저장 작업이 알림 지연에 더해지지 않습니다. | D-01 |
 | 중복 판단 | 승인과 취소 테이블마다 (source, source_txn_id) 유일 제약 | 출처 안의 고유성만 가정하는 가장 단순한 키이고, 인스턴스가 여러 개여도 DB가 중복을 막습니다. | S-09, D-03 |
+| 영속성 | 쓰기는 `JdbcTemplate`의 PostgreSQL SQL(여러 행 `INSERT … ON CONFLICT DO NOTHING RETURNING`, `FOR UPDATE SKIP LOCKED`)로 하고, JPA 엔티티는 사업장(`Business`) 하나만 둠 | 중복 판정, 알림 대상 선택, 주기 작업의 행 분배를 원자적 SQL 한 번으로 하고 새로 들어간 행의 id를 함께 받아야 합니다. 표준 JPA에는 충돌 처리 INSERT가 없습니다. | D-03 |
 | 취소 | 승인은 `revenue`, 취소는 `revenue_claim`에 따로 쌓고 (source, source_txn_id)로 연결. 같은 키의 취소가 있으면 취소된 거래이고, 취소가 먼저 온 거래는 승인이 늦게 와도 알리지 않음 | 적재가 INSERT만으로 끝나 여러 인스턴스에서도 행 잠금 경합이 없고, 도착 순서와 상관없이 두 레코드의 원문이 남습니다. | S-10, S-12, E-7 |
 | 같은 키의 다른 내용 | 같은 키, 같은 종류인데 내용이 다른 재전송은 저장하지 않고 응답, 로그, 지표로 드러냄 | 드물게 일어나는 이상이라 단순하게 처리합니다. 이 경우의 원문은 남지 않습니다. | E-8 |
 | 지원하는 상태 | 표준 `status`는 APPROVED와 CANCELED만 받음. 그 밖의 값은 그 레코드만 INVALID | 의미를 모르는 상태를 추측해 저장하지 않습니다. 원천의 세부 상태는 원문에 남습니다. | E-10 |
@@ -42,7 +42,7 @@
 | 알림 문구 | 제목과 본문 두 줄, "오늘도 힘내세요!" 포함, 시각은 KST HH:mm, 채널 이름은 코드의 표에서 가져옴(KB·현대·BC 카드 이름은 가정), 네이버의 00:00은 그대로 출력 | 정의서 템플릿을 그대로 따르고, 받은 값을 보정하지 않습니다. | S-04, S-14, S-15 |
 | 금액 | amount를 그대로 저장하고 알림에 사용 | 원문을 보존합니다. 채널별 구성식은 추론이어서 검증이나 재계산에 쓰지 않습니다. | S-18 |
 | 민감 필드 | card_number는 저장하지 않음. 승인번호와 가맹점번호는 저장하되 로그·콘솔·오류 메시지에 출력하지 않음 | 알림, 중복 판단, 입금예정일 어디에도 card_number가 필요하지 않습니다. | D-10 |
-| 규모 | 무상태 인스턴스 여러 개와 PostgreSQL 하나, 하루 수백만 건 기준. 주기 작업은 `FOR UPDATE SKIP LOCKED`로 나눠 처리. 파티셔닝은 아직 하지 않음. 메시지 큐 없이 커밋 직후 리스너와 주기 조회로 알림 출력 | 정확성이 인스턴스가 하나라는 가정에 기대지 않게 합니다. | D-07, E-4 |
+| 규모 | 무상태 인스턴스 여러 개와 PostgreSQL 하나, 하루 수백만 건 기준. 주기 작업은 `FOR UPDATE SKIP LOCKED`로 나눠 처리. 파티셔닝은 아직 하지 않음(확장 방안은 [docs/09](./docs/09-erd.md) 6절과 E-4). 메시지 큐 없이 커밋 직후 리스너와 주기 조회로 알림 출력 | 정확성이 인스턴스가 하나라는 가정에 기대지 않게 합니다. | D-07, E-4 |
 | 시간대 | JVM, DB, Clock 모두 Asia/Seoul. 시각 컬럼은 timestamptz | "오늘"과 영업일 판정이 실행 환경에 따라 달라지지 않습니다. | D-09 |
 | 범위 밖 | 만나서결제와 카드 승인의 이중 적재 | 두 레코드의 ID가 달라 추정 매칭이 필요하고, 오탐 위험이 큽니다. | S-11 |
 
@@ -112,7 +112,7 @@ curl -X POST http://localhost:8080/api/v1/revenues \
 - 새로 저장한 승인 가운데 오늘(KST) 영업일, 금액 0 초과, 네이버 배송비 라인이 아닌 건으로 사업장·영업일마다 알림 대기 행(`first_sale_notification`)을 하나 만듭니다. 같은 키의 취소가 먼저 와 있는 승인은 건너뛰고, 같은 요청에 있는 그다음 승인으로 만듭니다. 대기 행은 커밋 직후 리스너가 별도 스레드에서 바로 콘솔에 출력하고, 리스너가 놓친 행은 5초 주기 조회가 출력합니다. 문구는 제목 줄과 본문 줄 두 줄입니다(S-15).
 - 본문이 배열이 아니거나 1,000건을 넘으면 요청 전체를 400으로 거부합니다.
 - 레코드 하나의 값 때문에 요청 전체가 실패하지 않도록, DB가 거부하거나 바꿔 저장할 값은 미리 INVALID로 거릅니다. 요청 전체가 실패하는 경우는 400(요청 형식), 503(잠금 충돌), DB 장애 같은 서버 오류뿐입니다.
-- 동시에 들어온 요청과 잠금이 충돌하면 요청을 최대 3번까지 다시 처리하고, 그래도 실패하면 503을 돌려줍니다. 모든 저장이 멱등이라 같은 요청을 다시 보내도 안전합니다.
+- 동시에 들어온 요청과 잠금이 충돌하면 요청 트랜잭션을 최대 3번까지 실행하고, 그래도 실패하면 503을 돌려줍니다. 모든 저장이 멱등이라 같은 요청을 다시 보내도 안전합니다.
 
 지표(`/actuator/prometheus`)는 다음과 같습니다.
 
@@ -123,6 +123,7 @@ curl -X POST http://localhost:8080/api/v1/revenues \
 | `first_sale_notification_latency_seconds` | 없음(히스토그램) | 매출 저장(`created_at`)부터 콘솔 출력까지의 지연. 요청 수신 기준은 `first_sale_notification_latency_from_received_seconds` |
 | `first_sale_notifications_enqueued_total` | | 만든 알림 대기 행 수 |
 | `revenue_ingest_retries_total` | | 잠금 충돌로 요청을 다시 처리한 횟수. 키 순서를 고정했으므로 평소에는 0이어야 합니다. |
+| `deposit_dates_calculated_total` | `table`(revenue, revenue_claim), `result`(done, waiting_calendar) | 입금예정일 보강 결과별 행 수 |
 
 ## 테스트
 
@@ -174,7 +175,7 @@ k6를 설치하지 않고 Docker 이미지로 실행합니다. 스크립트는 �
 ├── prometheus/prometheus.yml  # Prometheus 수집 설정
 ├── load-test/                 # k6 부하 테스트 스크립트
 └── src/
-    ├── main/kotlin/           # 애플리케이션 코드: ingest(api, application, domain, persistence), notification, business, config
+    ├── main/kotlin/           # 애플리케이션 코드: ingest(api, application, domain, persistence), notification, deposit, business, config
     ├── main/resources/        # application.yaml, application-local.yaml
     ├── main/resources/db/migration/  # Flyway 마이그레이션 = 제출 스키마(V1 스키마, V2 공휴일, V3 사업장 기본키 이름 변경)
     ├── main/resources/db/seed/       # 로컬·테스트 전용 샘플 사업장
