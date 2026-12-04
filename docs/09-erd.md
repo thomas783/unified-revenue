@@ -1,6 +1,6 @@
 # ERD와 테이블 설계
 
-> 상태: 결정 (2026-12-03, 2026-12-04 갱신). 결정 문서([02](./02-spec-ambiguities.md), [03](./03-design-considerations.md))에서 정한 내용을 테이블 구조로 옮긴 문서입니다. 7절의 E-1~E-10은 사용자가 정했고, E-11과 5절의 적재 순서 규칙은 PR #7 리뷰의 지적을 반영해 정했습니다. 제출하는 스키마의 원본은 Flyway 마이그레이션 SQL(`src/main/resources/db/migration/V1__create_schema.sql`, 공휴일은 `V2__insert_holidays_2026_2027.sql`, 사업장 기본키 이름 변경은 `V3__rename_business_id_to_id.sql`)이며, 이 문서는 그 설계 근거입니다.
+> 상태: 결정 (2026-12-03, 2026-12-04 갱신). 결정 문서([02](./02-spec-ambiguities.md), [03](./03-design-considerations.md))에서 정한 내용을 테이블 구조로 옮긴 문서입니다. 7절의 E-1~E-10은 사용자가 정했고, E-11과 5절의 적재 순서 규칙은 PR #7 리뷰의 지적을 반영해 정했습니다. 제출하는 스키마의 원본은 Flyway 마이그레이션 SQL(`src/main/resources/db/migration/V1__create_schema.sql`, 공휴일은 `V2__insert_holidays_2026_2027.sql`, 사업장 기본키 이름 변경은 `V3__rename_business_id_to_id.sql`)이며, 이 문서는 그 설계 근거입니다. 마이그레이션을 모두 적용한 최종 상태는 `db/schema.sql` 한 파일로도 볼 수 있습니다.
 
 ## 1. 설계 근거
 

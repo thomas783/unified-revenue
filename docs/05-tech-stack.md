@@ -147,7 +147,7 @@ Spring Boot BOM이 관리하는 의존성(Kotlin, Hibernate, Flyway, Testcontain
 - 의존성은 `spring-boot-starter-flyway`와 `org.flywaydb:flyway-database-postgresql`입니다. Flyway 10부터 DB 지원이 별도 모듈로 나뉘었으므로 DB 모듈이 빠지면 안 됩니다.
 - `spring.jpa.hibernate.ddl-auto=validate`로 두어, 엔티티와 마이그레이션이 어긋나면 애플리케이션 시작 단계에서 드러나게 합니다. Spring Boot how-to 문서는 스키마 생성 수단을 하나만 쓰라고 권하므로 `schema.sql`은 쓰지 않습니다.
 - Flyway 12.11.0은 12.x의 마지막 릴리스이고 13.x가 따로 나와 있지만, Boot BOM이 관리하는 버전을 그대로 씁니다. 13.13.0도 PostgreSQL 18까지만 검증하므로 올릴 이유가 없습니다.
-- 최종 스키마를 한 파일로 합쳐 따로 둘지는 아직 정하지 않았습니다.
+- 최종 스키마는 저장소 루트의 `db/schema.sql` 한 파일로도 둡니다(2026-12-04, 사용자). 애플리케이션이 실행하는 원본은 마이그레이션이고, `SchemaTest`가 이 파일을 빈 스키마에 실행해 마이그레이션 결과와 구조(컬럼, 제약, 인덱스, 시퀀스, 주석)가 같은지 확인합니다.
 
 ## 9. 빌드: Gradle Kotlin DSL (TS-7)
 
