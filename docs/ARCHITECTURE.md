@@ -70,7 +70,7 @@ notification ──▶ revenue ──▶ common ◀── config
 
 - 적재 트랜잭션이 커밋되면 `@TransactionalEventListener(AFTER_COMMIT)`가 붙은 `@Async` 리스너가 이벤트의 id들을 출력합니다. 롤백되거나 재시도로 버려진 시도는 이벤트가 오지 않습니다.
 - 커밋 직후 프로세스가 멈춰 리스너가 놓친 행은 5초 주기 조회가 출력합니다. 한 주기에 500행씩 최대 20번 찾습니다.
-- 출력은 행 하나에 트랜잭션 하나입니다. `FirstSaleNotificationPrinter`가 출력하지 않은 행을 `SKIP LOCKED`로 잠그고, `NotificationOutput`(콘솔 구현)으로 두 줄을 출력한 뒤, `printed_at`을 DB 시계(`clock_timestamp()`)로 기록합니다. 리스너, 주기 조회, 다른 인스턴스가 같은 행을 잡아도 하나만 출력합니다.
+- 출력은 행 하나에 트랜잭션 하나입니다. `FirstSaleNotificationPrinter`가 출력하지 않은 행을 `SKIP LOCKED`로 잠그고, `NotificationOutput`(콘솔 구현)으로 두 줄을 출력한 뒤(알림 대기 행 id를 멱등 키로 함께 넘깁니다), `printed_at`을 DB 시계(`clock_timestamp()`)로 기록합니다. 리스너, 주기 조회, 다른 인스턴스가 같은 행을 잡아도 하나만 출력합니다.
 - 출력한 직후, 커밋하기 전에 프로세스가 멈추면 그 행은 다시 출력됩니다. 콘솔 출력은 DB 트랜잭션에 참여할 수 없으므로 이 구간이 유일하게 남는 중복 구간입니다([DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) D-02).
 
 ### 3. 입금예정일 보강

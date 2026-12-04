@@ -111,12 +111,16 @@ class FirstSaleNotificationDispatcherTest(
 
         `when`("리스너가 출력하지 못한 행이 남아 있으면") {
             reset()
-            insertPendingWithoutEvent(1002)
+            val id = insertPendingWithoutEvent(1002)
             firstSaleNotificationDispatcher.dispatchPending()
 
             then("주기 조회가 출력한다") {
                 recordingNotificationOutput.messages() shouldHaveSize 1
                 printedAt(1002).shouldNotBeNull()
+            }
+
+            then("알림 대기 행의 id를 멱등 키로 넘긴다") {
+                recordingNotificationOutput.idempotencyKeys() shouldContainExactly listOf(id.toString())
             }
         }
 

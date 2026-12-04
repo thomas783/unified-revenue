@@ -38,7 +38,7 @@ class FirstSaleNotificationPrinter(
     fun printIfPending(id: Long): Boolean {
         val notification = firstSaleNotificationRepository.findPendingForUpdate(id) ?: return false
         val payload = jsonMapper.readValue(notification.payload, FirstSaleNotificationPayload::class.java)
-        notificationOutput.print(payload.toMessage())
+        notificationOutput.print(id.toString(), payload.toMessage())
         firstSaleNotificationRepository.markPrinted(id)
         val printedAt = firstSaleNotificationRepository.findPrintedAt(id)
         val revenue = notification.revenue
