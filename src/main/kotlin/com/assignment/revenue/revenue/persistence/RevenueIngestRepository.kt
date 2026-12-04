@@ -4,6 +4,7 @@ import com.assignment.revenue.revenue.domain.RecordKey
 import com.assignment.revenue.revenue.domain.RecordStatus
 import com.assignment.revenue.revenue.domain.RevenueRecord
 import com.assignment.revenue.revenue.domain.RevenueRowKey
+import com.assignment.revenue.revenue.persistence.dto.NotificationRow
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Repository
 import tools.jackson.databind.json.JsonMapper

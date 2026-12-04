@@ -1,6 +1,6 @@
 package com.assignment.revenue.revenue.application.ingest.channel.deliveryapp
 
-import com.assignment.revenue.revenue.application.ingest.channel.ChannelFieldsResult
+import com.assignment.revenue.revenue.application.ingest.dto.ChannelFieldsResult
 import com.assignment.revenue.revenue.domain.ChannelDetail
 import com.assignment.revenue.revenue.domain.RevenueType
 import io.kotest.core.spec.style.DescribeSpec

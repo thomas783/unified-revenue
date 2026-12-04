@@ -1,7 +1,7 @@
-package com.assignment.revenue.revenue.api
+package com.assignment.revenue.revenue.api.dto
 
-import com.assignment.revenue.revenue.application.ingest.IngestResult
-import com.assignment.revenue.revenue.application.ingest.RecordOutcome
+import com.assignment.revenue.revenue.application.ingest.dto.IngestResult
+import com.assignment.revenue.revenue.application.ingest.dto.RecordOutcome
 
 /** 적재 API 응답. 결과별 건수와 레코드별 결과를 담는다. */
 data class IngestResponse(

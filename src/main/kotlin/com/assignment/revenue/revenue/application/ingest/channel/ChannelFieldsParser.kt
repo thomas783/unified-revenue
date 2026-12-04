@@ -1,5 +1,6 @@
 package com.assignment.revenue.revenue.application.ingest.channel
 
+import com.assignment.revenue.revenue.application.ingest.dto.ChannelFieldsResult
 import com.assignment.revenue.revenue.domain.RevenueType
 import tools.jackson.databind.JsonNode
 

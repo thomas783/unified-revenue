@@ -2,6 +2,10 @@ package com.assignment.revenue.revenue.application.ingest
 
 import com.assignment.revenue.common.MetricNames
 import com.assignment.revenue.common.MetricTags
+import com.assignment.revenue.revenue.application.ingest.dto.IngestResult
+import com.assignment.revenue.revenue.application.ingest.dto.ParseResult
+import com.assignment.revenue.revenue.application.ingest.dto.RecordOutcome
+import com.assignment.revenue.revenue.application.ingest.dto.StoreResult
 import com.assignment.revenue.revenue.domain.RevenueRecord
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory

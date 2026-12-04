@@ -1,4 +1,4 @@
-package com.assignment.revenue.revenue.application.ingest.channel
+package com.assignment.revenue.revenue.application.ingest.dto
 
 import com.assignment.revenue.revenue.domain.ChannelDetail
 

@@ -1,4 +1,4 @@
-package com.assignment.revenue.revenue.persistence
+package com.assignment.revenue.revenue.persistence.dto
 
 import com.assignment.revenue.revenue.domain.RecordKey
 import java.time.LocalDate

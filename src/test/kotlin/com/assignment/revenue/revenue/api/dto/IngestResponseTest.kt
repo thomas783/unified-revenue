@@ -1,7 +1,7 @@
-package com.assignment.revenue.revenue.api
+package com.assignment.revenue.revenue.api.dto
 
-import com.assignment.revenue.revenue.application.ingest.IngestResult
-import com.assignment.revenue.revenue.application.ingest.RecordOutcome
+import com.assignment.revenue.revenue.application.ingest.dto.IngestResult
+import com.assignment.revenue.revenue.application.ingest.dto.RecordOutcome
 import com.assignment.revenue.revenue.domain.RevenueType
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.collections.shouldContainExactly

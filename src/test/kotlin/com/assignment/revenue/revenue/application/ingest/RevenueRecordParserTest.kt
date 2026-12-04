@@ -3,6 +3,7 @@ package com.assignment.revenue.revenue.application.ingest
 import com.assignment.revenue.revenue.application.ingest.channel.card.CardFieldsParser
 import com.assignment.revenue.revenue.application.ingest.channel.deliveryapp.DeliveryAppFieldsParser
 import com.assignment.revenue.revenue.application.ingest.channel.onlineshopping.OnlineShoppingFieldsParser
+import com.assignment.revenue.revenue.application.ingest.dto.ParseResult
 import com.assignment.revenue.revenue.domain.ChannelDetail
 import com.assignment.revenue.revenue.domain.RecordKey
 import com.assignment.revenue.revenue.domain.RecordStatus

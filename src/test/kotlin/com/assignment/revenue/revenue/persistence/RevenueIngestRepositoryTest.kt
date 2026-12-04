@@ -3,6 +3,7 @@ package com.assignment.revenue.revenue.persistence
 import com.assignment.revenue.revenue.domain.RecordKey
 import com.assignment.revenue.revenue.domain.RecordStatus
 import com.assignment.revenue.revenue.domain.RevenueRowKey
+import com.assignment.revenue.revenue.persistence.dto.NotificationRow
 import com.assignment.revenue.support.TestcontainersConfiguration
 import com.assignment.revenue.support.revenueRecord
 import io.kotest.core.extensions.ApplyExtension

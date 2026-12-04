@@ -1,7 +1,7 @@
 package com.assignment.revenue.revenue.application.ingest.channel.onlineshopping
 
 import com.assignment.revenue.revenue.application.ingest.channel.ChannelFieldsParser
-import com.assignment.revenue.revenue.application.ingest.channel.ChannelFieldsResult
+import com.assignment.revenue.revenue.application.ingest.dto.ChannelFieldsResult
 import com.assignment.revenue.revenue.domain.ChannelDetail
 import com.assignment.revenue.revenue.domain.RevenueType
 import org.springframework.stereotype.Component

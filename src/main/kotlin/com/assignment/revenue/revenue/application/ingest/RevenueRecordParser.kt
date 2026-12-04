@@ -1,7 +1,8 @@
 package com.assignment.revenue.revenue.application.ingest
 
 import com.assignment.revenue.revenue.application.ingest.channel.ChannelFieldsParser
-import com.assignment.revenue.revenue.application.ingest.channel.ChannelFieldsResult
+import com.assignment.revenue.revenue.application.ingest.dto.ChannelFieldsResult
+import com.assignment.revenue.revenue.application.ingest.dto.ParseResult
 import com.assignment.revenue.revenue.domain.RecordStatus
 import com.assignment.revenue.revenue.domain.RevenueRecord
 import com.assignment.revenue.revenue.domain.RevenueType

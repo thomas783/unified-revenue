@@ -1,5 +1,6 @@
 package com.assignment.revenue.revenue.api
 
+import com.assignment.revenue.revenue.api.dto.IngestResponse
 import com.assignment.revenue.revenue.application.ingest.RevenueIngestService
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
