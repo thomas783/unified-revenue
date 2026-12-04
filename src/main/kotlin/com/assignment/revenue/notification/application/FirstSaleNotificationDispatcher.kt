@@ -10,7 +10,7 @@ import org.springframework.transaction.event.TransactionPhase
 import org.springframework.transaction.event.TransactionalEventListener
 
 /**
- * 알림 대기 행을 콘솔로 내보낸다(docs/03 D-02). 메시지 큐 없이 두 경로로 깨운다.
+ * 알림 대기 행을 콘솔로 내보낸다(docs/DESIGN_DECISIONS.md D-02). 메시지 큐 없이 두 경로로 깨운다.
  * - 적재 트랜잭션이 커밋되면, 그 트랜잭션이 만든 행을 별도 스레드에서 바로 출력한다. 롤백되거나 재시도로 버려진 시도는 이벤트가 오지 않는다.
  * - 커밋 직후 프로세스가 멈춰 리스너가 놓친 행은 주기 조회가 출력한다. 애플리케이션이 시작할 때도 한 번 돈다.
  * 첫 매출 판정은 적재 트랜잭션의 유일 제약이 이미 했으므로, 여기서는 출력만 한다.

@@ -25,7 +25,7 @@ interface FirstSaleNotificationRepository : JpaRepository<FirstSaleNotificationE
     @Query("select n from FirstSaleNotificationEntity n where n.id = :id and n.printedAt is null")
     fun findPendingForUpdate(id: Long): FirstSaleNotificationEntity?
 
-    /** 출력 시각을 DB 시계(clock_timestamp())로 기록한다. 지연의 시작점(revenue.created_at)과 같은 시계로 재려는 것이다(docs/03 D-06). */
+    /** 출력 시각을 DB 시계(clock_timestamp())로 기록한다. 지연의 시작점(revenue.created_at)과 같은 시계로 재려는 것이다(docs/DESIGN_DECISIONS.md D-06). */
     @Modifying
     @Query("update FirstSaleNotificationEntity n set n.printedAt = function('clock_timestamp') where n.id = :id")
     fun markPrinted(id: Long): Int

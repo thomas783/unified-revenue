@@ -18,7 +18,7 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 
 /**
- * 원본을 먼저 커밋한 매출과 취소에 입금예정일(business_date 기준 +2 영업일)을 채운다(docs/03 D-01, docs/02 S-06~S-08).
+ * 원본을 먼저 커밋한 매출과 취소에 입금예정일(business_date 기준 +2 영업일)을 채운다(docs/DESIGN_DECISIONS.md D-01, docs/SPEC_DECISIONS.md S-06~S-08).
  * 묶음 하나가 트랜잭션 하나다. 알림 경로와 분리되어 있으므로 이 작업이 느려도 첫 매출 알림은 늦어지지 않는다.
  */
 @Component
@@ -53,7 +53,7 @@ class DepositDateEnricher(
         return targets.size
     }
 
-    /** 공휴일이 새로 적재된 연도를 기다리던 행을 PENDING으로 되돌린다(docs/09-erd.md E-11). */
+    /** 공휴일이 새로 적재된 연도를 기다리던 행을 PENDING으로 되돌린다(docs/ERD.md E-11). */
     @Transactional
     fun requeueWaiting(table: DepositTable): Int {
         val years = loadedYears(findHolidays())
@@ -66,7 +66,7 @@ class DepositDateEnricher(
 
     private fun findHolidays(): Set<LocalDate> = holidayRepository.findAll().mapTo(HashSet()) { it.holidayDate }
 
-    /** 공휴일 행이 하나라도 있는 연도. 1월 1일은 매년 공휴일이므로 적재된 연도에는 행이 반드시 있다(docs/09-erd.md 3.5절). */
+    /** 공휴일 행이 하나라도 있는 연도. 1월 1일은 매년 공휴일이므로 적재된 연도에는 행이 반드시 있다(docs/ERD.md 3.5절). */
     private fun loadedYears(holidays: Set<LocalDate>): Set<Int> = holidays.mapTo(HashSet()) { it.year }
 
     private fun record(table: DepositTable, results: Collection<DepositDateResult>) {
@@ -76,7 +76,7 @@ class DepositDateEnricher(
         waitingYears.forEach { (year, count) ->
             meterRegistry.counter("deposit.dates.calculated", "table", table.tableName, "result", "waiting_calendar")
                 .increment(count.toDouble())
-            // 다음 연도 공휴일을 연말 전에 넣어야 한다는 신호다(docs/09-erd.md 3.5절).
+            // 다음 연도 공휴일을 연말 전에 넣어야 한다는 신호다(docs/ERD.md 3.5절).
             log.warn("Holiday calendar for {} is not loaded; {} rows in {} wait for it", year, count, table.tableName)
         }
     }

@@ -1,11 +1,11 @@
 # 통합 매출 적재 및 당일 첫 매출 알림
 
-카드(신한·KB국민·현대·BC), 배달앱(배달의민족·쿠팡이츠·요기요), 네이버 스마트스토어 매출을 하나의 표준 포맷으로 받아 API로 단일 테이블에 적재하는 과제입니다. 적재한 데이터를 기준으로 사업장·영업일마다 "오늘 첫 매출" 알림을 콘솔에 정확히 1회 출력하고, 매출마다 입금예정일을 계산합니다. 요구사항 전문은 [docs/00-assignment.md](./docs/00-assignment.md)에 있습니다.
+카드(신한·KB국민·현대·BC), 배달앱(배달의민족·쿠팡이츠·요기요), 네이버 스마트스토어 매출을 하나의 표준 포맷으로 받아 API로 단일 테이블에 적재하는 과제입니다. 적재한 데이터를 기준으로 사업장·영업일마다 "오늘 첫 매출" 알림을 콘솔에 정확히 1회 출력하고, 매출마다 입금예정일을 계산합니다. 요구사항 전문은 [docs/ASSIGNMENT.md](./docs/ASSIGNMENT.md)에 있습니다.
 
 ## 현재 상태 (2026-12-04)
 
 - 프로젝트 골격(Gradle 프로젝트, `compose.yaml`, 스모크 테스트, GitHub Actions CI)을 추가했습니다. 첫 Flyway 마이그레이션(스키마, 2026·2027년 공휴일)도 추가했습니다. 적재 API(`POST /api/v1/revenues`)를 추가했습니다. 알림 대기 행을 콘솔에 출력하는 디스패처도 추가했습니다. 입금예정일(+2 영업일)을 채우는 보강 스케줄러도 추가했습니다.
-- 기술 스택([docs/05-tech-stack.md](./docs/05-tech-stack.md))과 설계 쟁점([docs/03](./docs/03-design-considerations.md))은 대부분 정했습니다. 스펙 해석([docs/02](./docs/02-spec-ambiguities.md))은 현업 답변을 받은 뒤 남은 항목까지 결정했고, 주요 선택과 이유는 아래 "주요 선택" 절에 있습니다.
+- 기술 스택([docs/TECH_STACK.md](./docs/TECH_STACK.md))과 설계 쟁점([docs/DESIGN_DECISIONS](./docs/DESIGN_DECISIONS.md))은 대부분 정했습니다. 스펙 해석([docs/SPEC_DECISIONS](./docs/SPEC_DECISIONS.md))은 현업 답변을 받은 뒤 남은 항목까지 결정했고, 주요 선택과 이유는 아래 "주요 선택" 절에 있습니다.
 
 ## 기술 스택
 
@@ -20,11 +20,11 @@
 | 관측성 | Micrometer, Prometheus 3.13.5 |
 | CI | GitHub Actions(PR과 `main` 푸시마다 `./gradlew build`) |
 
-각 기술을 고른 근거와 고정한 버전은 [docs/05-tech-stack.md](./docs/05-tech-stack.md)에 있습니다.
+각 기술을 고른 근거와 고정한 버전은 [docs/TECH_STACK.md](./docs/TECH_STACK.md)에 있습니다.
 
 ## 주요 선택
 
-과제 정의서와 샘플만으로 정할 수 없었던 부분은 현업 담당자에게 질문했습니다. 답변은 "알림 지연은 4장의 '적재 완료부터 콘솔 출력까지 p95 10초 이내'를 기준으로 보고, 그 밖에는 별도 조건이 없으니 필요한 가정을 두고 진행하라"는 것이었습니다([docs/08](./docs/08-questions-for-practitioners.md)). 그래서 아래처럼 정했습니다. 근거 열의 S-NN은 [docs/02](./docs/02-spec-ambiguities.md), D-NN은 [docs/03](./docs/03-design-considerations.md), E-NN은 [docs/09](./docs/09-erd.md)의 항목이며, 선택지와 트레이드오프는 그 문서에 있습니다.
+과제 정의서와 샘플만으로 정할 수 없었던 부분은 현업 담당자에게 질문했습니다. 답변은 "알림 지연은 4장의 '적재 완료부터 콘솔 출력까지 p95 10초 이내'를 기준으로 보고, 그 밖에는 별도 조건이 없으니 필요한 가정을 두고 진행하라"는 것이었습니다([docs/PRACTITIONER_QUESTIONS](./docs/PRACTITIONER_QUESTIONS.md)). 그래서 아래처럼 정했습니다. 근거 열의 S-NN은 [docs/SPEC_DECISIONS](./docs/SPEC_DECISIONS.md), D-NN은 [docs/DESIGN_DECISIONS](./docs/DESIGN_DECISIONS.md), E-NN은 [docs/ERD](./docs/ERD.md)의 항목이며, 선택지와 트레이드오프는 그 문서에 있습니다.
 
 | 항목 | 선택 | 이유 | 근거 |
 |---|---|---|---|
@@ -42,7 +42,7 @@
 | 알림 문구 | 제목과 본문 두 줄, "오늘도 힘내세요!" 포함, 시각은 KST HH:mm, 채널 이름은 코드의 표에서 가져옴(KB·현대·BC 카드 이름은 가정), 네이버의 00:00은 그대로 출력 | 정의서 템플릿을 그대로 따르고, 받은 값을 보정하지 않습니다. | S-04, S-14, S-15 |
 | 금액 | amount를 그대로 저장하고 알림에 사용 | 원문을 보존합니다. 채널별 구성식은 추론이어서 검증이나 재계산에 쓰지 않습니다. | S-18 |
 | 민감 필드 | card_number는 저장하지 않음. 승인번호와 가맹점번호는 저장하되 로그·콘솔·오류 메시지에 출력하지 않음 | 알림, 중복 판단, 입금예정일 어디에도 card_number가 필요하지 않습니다. | D-10 |
-| 규모 | 무상태 인스턴스 여러 개와 PostgreSQL 하나, 하루 수백만 건 기준. 주기 작업은 `FOR UPDATE SKIP LOCKED`로 나눠 처리. 파티셔닝은 아직 하지 않음(확장 방안은 [docs/09](./docs/09-erd.md) 6절과 E-4). 메시지 큐 없이 커밋 직후 리스너와 주기 조회로 알림 출력 | 정확성이 인스턴스가 하나라는 가정에 기대지 않게 합니다. | D-07, E-4 |
+| 규모 | 무상태 인스턴스 여러 개와 PostgreSQL 하나, 하루 수백만 건 기준. 주기 작업은 `FOR UPDATE SKIP LOCKED`로 나눠 처리. 파티셔닝은 아직 하지 않음(확장 방안은 [docs/ERD](./docs/ERD.md) 6절과 E-4). 메시지 큐 없이 커밋 직후 리스너와 주기 조회로 알림 출력 | 정확성이 인스턴스가 하나라는 가정에 기대지 않게 합니다. | D-07, E-4 |
 | 시간대 | JVM, DB, Clock 모두 Asia/Seoul. 시각 컬럼은 timestamptz | "오늘"과 영업일 판정이 실행 환경에 따라 달라지지 않습니다. | D-09 |
 | 범위 밖 | 만나서결제와 카드 승인의 이중 적재 | 두 레코드의 ID가 달라 추정 매칭이 필요하고, 오탐 위험이 큽니다. | S-11 |
 
@@ -63,10 +63,10 @@ Gradle, PostgreSQL, Prometheus, k6는 따로 설치하지 않아도 됩니다.
 
 - Spring Boot의 Docker Compose 지원이 `compose.yaml`의 PostgreSQL과 Prometheus 컨테이너를 띄우고, DB 접속 정보를 애플리케이션에 자동으로 연결합니다.
 - 애플리케이션이 시작할 때 Flyway가 `src/main/resources/db/migration`의 마이그레이션(스키마와 공휴일)을 적용하고, Hibernate가 엔티티와 스키마가 맞는지 검증합니다(`ddl-auto=validate`).
-- `bootRun`은 `local` 프로파일로 실행됩니다. 이 프로파일에서는 `src/main/resources/db/seed`의 과제 샘플 사업장(상호명 세 건)도 함께 넣습니다. 운영에는 사업장 테이블이 이미 채워져 있다고 가정하므로, 샘플 데이터는 운영 마이그레이션 위치에 두지 않았습니다([docs/09](./docs/09-erd.md) E-6).
+- `bootRun`은 `local` 프로파일로 실행됩니다. 이 프로파일에서는 `src/main/resources/db/seed`의 과제 샘플 사업장(상호명 세 건)도 함께 넣습니다. 운영에는 사업장 테이블이 이미 채워져 있다고 가정하므로, 샘플 데이터는 운영 마이그레이션 위치에 두지 않았습니다([docs/ERD](./docs/ERD.md) E-6).
 - 주기 작업은 로그로 확인합니다. 입금예정일 보강 스케줄러는 행을 처리한 주기마다 `Enriched deposit dates for N rows in revenue` 로그를 남깁니다. 알림 디스패처의 주기 조회는 커밋 직후 출력이 놓친 행을 출력했을 때만 로그를 남기고, 평소에는 커밋 직후 출력이 바로 콘솔에 알림을 씁니다.
-- 과제 샘플은 영업일이 2026-11-26과 11-27이라, 그대로 보내면 매출만 저장되고 첫 매출 알림은 나오지 않습니다([docs/08](./docs/08-questions-for-practitioners.md) H-14). 알림을 보려면 `business_date`와 `transacted_at`을 오늘 날짜로 바꿔 보냅니다.
-- 시간대는 모두 KST입니다. 애플리케이션은 시작할 때 JVM 기본 시간대를 `Asia/Seoul`로 바꾸고, PostgreSQL 컨테이너도 `timezone=Asia/Seoul`로 뜹니다([docs/03](./docs/03-design-considerations.md) D-09).
+- 과제 샘플은 영업일이 2026-11-26과 11-27이라, 그대로 보내면 매출만 저장되고 첫 매출 알림은 나오지 않습니다([docs/PRACTITIONER_QUESTIONS](./docs/PRACTITIONER_QUESTIONS.md) H-14). 알림을 보려면 `business_date`와 `transacted_at`을 오늘 날짜로 바꿔 보냅니다.
+- 시간대는 모두 KST입니다. 애플리케이션은 시작할 때 JVM 기본 시간대를 `Asia/Seoul`로 바꾸고, PostgreSQL 컨테이너도 `timezone=Asia/Seoul`로 뜹니다([docs/DESIGN_DECISIONS](./docs/DESIGN_DECISIONS.md) D-09).
 - DB에 직접 접속하려면 `docker compose exec postgres psql -U revenue -d revenue`를 실행합니다. PostgreSQL의 호스트 포트는 실행할 때마다 임의로 정해집니다.
 - 애플리케이션을 멈추면(`Ctrl+C`) 컨테이너도 멈춥니다(`docker compose stop`). 컨테이너까지 지우려면 `docker compose down`을 실행합니다.
 
@@ -81,7 +81,7 @@ Gradle, PostgreSQL, Prometheus, k6는 따로 설치하지 않아도 됩니다.
 
 ### `POST /api/v1/revenues`
 
-과제 정의서 §2의 표준 포맷 매출 레코드(승인과 취소)를 JSON 배열로 받아 적재합니다. 채널이 섞여 있어도 됩니다([docs/03](./docs/03-design-considerations.md) D-05).
+과제 정의서 §2의 표준 포맷 매출 레코드(승인과 취소)를 JSON 배열로 받아 적재합니다. 채널이 섞여 있어도 됩니다([docs/DESIGN_DECISIONS](./docs/DESIGN_DECISIONS.md) D-05).
 
 ```bash
 curl -X POST http://localhost:8080/api/v1/revenues \
@@ -143,7 +143,7 @@ curl -X POST http://localhost:8080/api/v1/revenues \
 
 ## 부하 테스트
 
-k6를 설치하지 않고 Docker 이미지로 실행합니다. 스크립트는 적재 처리량용 [`load-test/ingest.js`](./load-test/ingest.js)와 첫 매출 알림 지연용 [`load-test/first-sale-latency.js`](./load-test/first-sale-latency.js)이고, 측정 조건, 결과, 다시 재는 방법은 [docs/10](./docs/10-load-test.md)에 있습니다.
+k6를 설치하지 않고 Docker 이미지로 실행합니다. 스크립트는 적재 처리량용 [`load-test/ingest.js`](./load-test/ingest.js)와 첫 매출 알림 지연용 [`load-test/first-sale-latency.js`](./load-test/first-sale-latency.js)이고, 측정 조건, 결과, 다시 재는 방법은 [docs/LOAD_TEST](./docs/LOAD_TEST.md)에 있습니다.
 
 적재 API를 단일 인스턴스로 띄워 잰 결과입니다(2026-12-04, 노트북 한 대의 Docker VM).
 
@@ -154,11 +154,11 @@ k6를 설치하지 않고 Docker 이미지로 실행합니다. 스크립트는 �
 | 하루 환산 | 초당 40,000건 기준 약 34.6억 건. 실제 한계는 처리량보다 저장 공간과 인덱스 크기(이 속도면 `revenue`만 하루 약 2.6TB) |
 | 병목 | DB 쓰기 경로(WAL, 커밋 fsync, 인덱스). 연결 풀을 10개에서 20개로 늘려도 상한이 같음 |
 | 입금예정일 보강 | 인스턴스 하나가 초당 약 16,800행. 보강을 일부러 1초씩 늦춰(느린 저장 재현) 220만 행이 밀려도 알림 p95는 7.6ms → 8.3ms로 그대로 |
-| 적재 완료 → 콘솔 출력 p95 | 배경 적재 초당 40,000건에 새 첫 매출 초당 100~1,000건일 때 43~256ms(목표 10초). 사업장 30만 곳의 첫 매출이 몇 초 사이에 몰린 첨두에서는 30~37초로 목표를 넘음. 디스패처가 적재와 같은 연결 풀을 써서 출력이 밀렸기 때문. 적재 동시 실행을 8로 제한한 뒤 정상 상태 p95는 3.4ms, 첨두는 28초. 첨두는 단일 인스턴스의 용량 한계로 두기로 함([docs/10](./docs/10-load-test.md) 7.6절) |
-| JPA 전환(알림 출력, 입금예정일 보강) | 같은 환경에서 전환 전후를 나란히 잼. 정상 상태 알림 p95 7.9ms → 8.9ms, 보강 초당 12,242행 → 11,010행, 첨두 뒤 초당 출력 11,289건 → 8,749건([docs/10](./docs/10-load-test.md) 9절) |
+| 적재 완료 → 콘솔 출력 p95 | 배경 적재 초당 40,000건에 새 첫 매출 초당 100~1,000건일 때 43~256ms(목표 10초). 사업장 30만 곳의 첫 매출이 몇 초 사이에 몰린 첨두에서는 30~37초로 목표를 넘음. 디스패처가 적재와 같은 연결 풀을 써서 출력이 밀렸기 때문. 적재 동시 실행을 8로 제한한 뒤 정상 상태 p95는 3.4ms, 첨두는 28초. 첨두는 단일 인스턴스의 용량 한계로 두기로 함([docs/LOAD_TEST](./docs/LOAD_TEST.md) 7.6절) |
+| JPA 전환(알림 출력, 입금예정일 보강) | 같은 환경에서 전환 전후를 나란히 잼. 정상 상태 알림 p95 7.9ms → 8.9ms, 보강 초당 12,242행 → 11,010행, 첨두 뒤 초당 출력 11,289건 → 8,749건([docs/LOAD_TEST](./docs/LOAD_TEST.md) 9절) |
 
 - 애플리케이션, PostgreSQL, k6를 같은 Docker 네트워크의 컨테이너로 띄워 잽니다. k6에서 호스트의 애플리케이션에 `host.docker.internal`로 접속하면 Docker Desktop 네트워크 프록시 때문에 결과가 흔들립니다.
-- 과제가 요구하는 "적재 완료 → 콘솔 출력" 지연은 k6의 HTTP 지연이 아니라 DB에 남긴 시각(`printed_at − created_at`)으로 잽니다([docs/10](./docs/10-load-test.md) 7절).
+- 과제가 요구하는 "적재 완료 → 콘솔 출력" 지연은 k6의 HTTP 지연이 아니라 DB에 남긴 시각(`printed_at − created_at`)으로 잽니다([docs/LOAD_TEST](./docs/LOAD_TEST.md) 7절).
 
 ## 저장소 구조
 
@@ -188,25 +188,27 @@ k6를 설치하지 않고 Docker 이미지로 실행합니다. 스크립트는 �
 
 ## 문서
 
+주제별 설명은 `docs/` 아래 위키에 있고, 목록과 권장 읽기 순서는 [docs/README.md](./docs/README.md)에 있습니다.
+
 | 문서 | 내용 |
 |---|---|
-| [00-assignment.md](./docs/00-assignment.md) | 과제 정의서의 요구사항 정리 |
-| [01-sample-data.md](./docs/01-sample-data.md) | 샘플 데이터 14건 분석 |
-| [02-spec-ambiguities.md](./docs/02-spec-ambiguities.md) | 스펙의 모호한 지점과 결정 상태 |
-| [03-design-considerations.md](./docs/03-design-considerations.md) | 설계 쟁점과 선택지 |
-| [04-domain-notes.md](./docs/04-domain-notes.md) | 카드·배달앱·스마트스토어 도메인 메모 |
-| [05-tech-stack.md](./docs/05-tech-stack.md) | 기술 스택과 버전 결정 근거 |
-| [06-submission-and-ai-usage.md](./docs/06-submission-and-ai-usage.md) | 제출 요건, 커밋 방침, AI 도구 목록 |
-| [07-ai-review-log.md](./docs/07-ai-review-log.md) | AI 결과를 고치거나 버린 기록 |
-| [08-questions-for-practitioners.md](./docs/08-questions-for-practitioners.md) | 현업에게 확인할 질문, 답이 없을 때의 가정, 사용자가 정한 항목 |
-| [09-erd.md](./docs/09-erd.md) | ERD와 테이블 설계 |
-| [10-load-test.md](./docs/10-load-test.md) | 적재 API 부하 테스트 조건과 결과 |
+| [ASSIGNMENT.md](./docs/ASSIGNMENT.md) | 과제 정의서의 요구사항 정리 |
+| [SAMPLE_DATA.md](./docs/SAMPLE_DATA.md) | 샘플 데이터 14건 분석 |
+| [SPEC_DECISIONS.md](./docs/SPEC_DECISIONS.md) | 스펙의 모호한 지점과 결정 상태 |
+| [DESIGN_DECISIONS.md](./docs/DESIGN_DECISIONS.md) | 설계 쟁점과 선택지 |
+| [DOMAIN_NOTES.md](./docs/DOMAIN_NOTES.md) | 카드·배달앱·스마트스토어 도메인 메모 |
+| [TECH_STACK.md](./docs/TECH_STACK.md) | 기술 스택과 버전 결정 근거 |
+| [SUBMISSION.md](./docs/SUBMISSION.md) | 제출 요건, 커밋 방침, AI 도구 목록 |
+| [AI_REVIEW_LOG.md](./docs/AI_REVIEW_LOG.md) | AI 결과를 고치거나 버린 기록 |
+| [PRACTITIONER_QUESTIONS.md](./docs/PRACTITIONER_QUESTIONS.md) | 현업에게 확인할 질문, 답이 없을 때의 가정, 사용자가 정한 항목 |
+| [ERD.md](./docs/ERD.md) | ERD와 테이블 설계 |
+| [LOAD_TEST.md](./docs/LOAD_TEST.md) | 적재 API 부하 테스트 조건과 결과 |
 
 ## 작업 방식
 
 - 모든 변경은 브랜치에서 원자적인 커밋으로 나누고, PR을 거쳐 `main`에 merge commit으로 반영합니다. PR은 GitHub Actions CI(`./gradlew build`)가 통과해야 머지합니다. 커밋을 하나로 합치거나(squash) 이력을 다시 쓰지 않습니다. 규칙은 [CLAUDE.md](./CLAUDE.md)의 "브랜치, 커밋, PR" 절에 있습니다.
-- AI 도구는 Claude Code를 사용합니다. 단계별 도구와 모델은 [docs/06](./docs/06-submission-and-ai-usage.md) 4절에 기록합니다.
+- AI 도구는 Claude Code를 사용합니다. 단계별 도구와 모델은 [docs/SUBMISSION](./docs/SUBMISSION.md) 4절에 기록합니다.
 
 ## AI 결과 검토
 
-AI가 낸 결과를 고치거나 버린 기록은 [docs/07-ai-review-log.md](./docs/07-ai-review-log.md)에 쌓고 있습니다. [docs/07](./docs/07-ai-review-log.md)의 결정 07-1에 따라, 제출 전에 이 절에 전 항목의 요약 표(번호, 요약, 처리, 검출 주체)를 두고 상세 내용은 docs/07로 링크합니다.
+AI가 낸 결과를 고치거나 버린 기록은 [docs/AI_REVIEW_LOG.md](./docs/AI_REVIEW_LOG.md)에 쌓고 있습니다. [docs/AI_REVIEW_LOG](./docs/AI_REVIEW_LOG.md)의 결정 07-1에 따라, 제출 전에 이 절에 전 항목의 요약 표(번호, 요약, 처리, 검출 주체)를 두고 상세 내용은 docs/AI_REVIEW_LOG.md로 링크합니다.

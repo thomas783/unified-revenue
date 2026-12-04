@@ -3,7 +3,7 @@ package com.assignment.revenue.notification.domain
 import com.assignment.revenue.ingest.domain.RevenueType
 
 /**
- * source별 채널 표시 이름(docs/02 S-14). 알려진 source를 revenue_type별 enum으로 묶는다.
+ * source별 채널 표시 이름(docs/SPEC_DECISIONS.md S-14). 알려진 source를 revenue_type별 enum으로 묶는다.
  * 매핑이 없는 source는 코드를 그대로 보여 준다. KB, HYUNDAI, BC의 이름은 문서에 없어 가정한 이름이다.
  * enum은 클래스를 상속할 수 없으므로 부모를 sealed interface로 둔다.
  */

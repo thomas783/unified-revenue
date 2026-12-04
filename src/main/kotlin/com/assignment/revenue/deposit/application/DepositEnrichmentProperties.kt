@@ -3,7 +3,7 @@ package com.assignment.revenue.deposit.application
 import org.springframework.boot.context.properties.ConfigurationProperties
 import java.time.Duration
 
-/** 입금예정일 보강 스케줄러 설정(docs/03 D-01). */
+/** 입금예정일 보강 스케줄러 설정(docs/DESIGN_DECISIONS.md D-01). */
 @ConfigurationProperties("deposit.enrichment")
 data class DepositEnrichmentProperties(
     /** 이 스케줄러만 끄는 스위치. 테스트는 scheduling.enabled로 주기 작업을 모두 끄므로 이 값과 상관없다. */

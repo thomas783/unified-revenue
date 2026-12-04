@@ -8,7 +8,7 @@
 
 - "사용자 결정"은 사용자가 직접 고른 항목이고, "오케스트레이터 결정"은 사용자가 고른 도구 안에서 버전이나 구성을 확인 결과에 따라 정한 항목입니다. 오케스트레이터 결정은 사용자가 바꿀 수 있습니다.
 - 과제 정의서는 절 번호(§5 등)로 가리키고, 추론한 내용에는 "추론:"을 붙입니다.
-- 스펙 해석과 테이블 설계는 [02](./02-spec-ambiguities.md)와 [03](./03-design-considerations.md)에서 다룹니다. 이 문서는 그 결정을 담을 기술만 다룹니다.
+- 스펙 해석과 테이블 설계는 [SPEC_DECISIONS](./SPEC_DECISIONS.md)와 [DESIGN_DECISIONS](./DESIGN_DECISIONS.md)에서 다룹니다. 이 문서는 그 결정을 담을 기술만 다룹니다.
 
 ## 1. 결정 요약
 
@@ -39,7 +39,7 @@ Spring Boot BOM이 관리하는 의존성(Kotlin, Hibernate, Flyway, Testcontain
 > - RDB 연동 및 설계 (테이블 스키마도 함께 제출해주세요.)
 > - 이 외 필요한 추가 기술 스택은 자유롭게 선택해 진행해주세요.
 
-§5 전체 맥락은 [00](./00-assignment.md)에 있습니다. 추론: §7이 의사 결정을 중시하므로, "추가 기술 스택"(TS-9~TS-13)도 고른 근거를 남깁니다.
+§5 전체 맥락은 [ASSIGNMENT](./ASSIGNMENT.md)에 있습니다. 추론: §7이 의사 결정을 중시하므로, "추가 기술 스택"(TS-9~TS-13)도 고른 근거를 남깁니다.
 
 ## 3. Spring Boot 4.2.0 (TS-2)
 
@@ -53,7 +53,7 @@ Spring Boot BOM이 관리하는 의존성(Kotlin, Hibernate, Flyway, Testcontain
 | 4.2 | 4.2.0 (2026-11-19) | 2027-12-31 | 2028-12-31 |
 
 - 4.2를 고른 근거: 지원 기간이 가장 길고, Spring Initializr의 기본값이라 생성한 골격을 그대로 쓸 수 있습니다.
-- 감수한 위험: 4.2.0은 라인의 첫 릴리스입니다. 4.2.0에서 막히는 결함을 만나면 4.1.3으로 내리고, 그 경위를 [07](./07-ai-review-log.md)이나 README에 남깁니다.
+- 감수한 위험: 4.2.0은 라인의 첫 릴리스입니다. 4.2.0에서 막히는 결함을 만나면 4.1.3으로 내리고, 그 경위를 [AI_REVIEW_LOG](./AI_REVIEW_LOG.md)이나 README에 남깁니다.
 - 4.2에서 이 과제와 관련된 변경은 `RestTemplate` 지원의 deprecation 정도입니다. 테스트에서 HTTP를 호출할 때는 JDK `java.net.http.HttpClient`로 요청 본문 문자열을 그대로 보냅니다.
 
 ### 3.2 4.2.0 BOM이 관리하는 주요 버전
@@ -111,13 +111,13 @@ Spring Boot BOM이 관리하는 의존성(Kotlin, Hibernate, Flyway, Testcontain
 | HQL 멱등 삽입 | insert 문의 conflict 절(`JpaConflictClause`, @since 6.5)이 7.x에도 있어서, `insert ... on conflict ... do nothing`을 네이티브 SQL 없이 표현할 수 있습니다. | Hibernate 7.1 Javadoc |
 | JSON 컬럼 매핑 | `Jackson3JsonFormatMapper`는 7.3과 7.4 Javadoc에 있습니다. Jackson 3만 있을 때 자동으로 선택되는지는 확인하지 못했습니다(확인 필요). | Hibernate 7.3·7.4 Javadoc |
 
-멱등 삽입을 HQL, 네이티브 SQL, 조회 후 삽입 가운데 무엇으로 구현할지는 [03](./03-design-considerations.md)의 D-03에서 정합니다.
+멱등 삽입을 HQL, 네이티브 SQL, 조회 후 삽입 가운데 무엇으로 구현할지는 [DESIGN_DECISIONS](./DESIGN_DECISIONS.md)의 D-03에서 정합니다.
 
 ### 6.3 AI 도구가 Boot 3 관용구를 내놓기 쉬운 이유
 
 - 추론: Boot 3.x는 약 3년 동안 주력 라인이었으므로, 모델이 학습한 공개 예제도 Boot 2·3 기준에 치우쳐 있을 가능성이 큽니다.
 - 추론: 일부 실수는 빌드에서 걸러지지 않습니다. `@MockBean`은 제거되었으므로 컴파일 오류가 나지만, `spring-boot-starter-web`은 deprecated 상태로 남아 있어서 그대로 빌드됩니다. Jackson 2가 다른 의존성을 따라 클래스패스에 들어오면 `com.fasterxml.jackson.databind.ObjectMapper`도 컴파일되므로, Spring MVC가 쓰지 않는 매퍼를 설정하는 실수가 드러나지 않을 수 있습니다.
-- 대응: 골격은 Initializr로 생성하고, `CLAUDE.md`에 Boot 3 관용구 금지 규칙을 두고, §2 샘플 JSON을 원문 그대로 API에 보내는 바인딩 테스트로 직렬화 계층을 확인합니다. AI가 낸 Boot 3 관용구를 고친 내역은 [07](./07-ai-review-log.md)에 남깁니다.
+- 대응: 골격은 Initializr로 생성하고, `CLAUDE.md`에 Boot 3 관용구 금지 규칙을 두고, §2 샘플 JSON을 원문 그대로 API에 보내는 바인딩 테스트로 직렬화 계층을 확인합니다. AI가 낸 Boot 3 관용구를 고친 내역은 [AI_REVIEW_LOG](./AI_REVIEW_LOG.md)에 남깁니다.
 
 ## 7. PostgreSQL 18 (TS-5)
 
@@ -195,9 +195,9 @@ Spring Boot BOM이 관리하는 의존성(Kotlin, Hibernate, Flyway, Testcontain
 ### 10.4 부하 테스트: k6 2.4.0 (TS-11)
 
 - k6를 로컬에 설치하지 않고 Docker 이미지 `grafana/k6:2.4.0`으로 실행합니다. 2.4.0은 2026-11-12에 나온 최신 버전이고, k6 2.x는 2026-05-11에 GA가 되었습니다. 스크립트는 `load-test/` 디렉터리에 둡니다.
-- k6는 애플리케이션, PostgreSQL과 같은 Docker 네트워크의 컨테이너로 띄워 직접 접속합니다. `host.docker.internal`로 호스트의 애플리케이션에 접속하면 Docker Desktop 네트워크 프록시 때문에 결과가 흔들렸습니다([10](./10-load-test.md) 2절). 작업 환경의 Docker 컨텍스트는 Docker Desktop(`desktop-linux`)입니다.
-- 통과 기준은 스크립트(`thresholds`)에 두지 않고, 결과는 [10](./10-load-test.md)에서 해석합니다.
-- 주의: k6가 재는 것은 HTTP 요청의 지연입니다. §1과 §4의 p95는 "적재 → 알림 출력" 지연이므로 애플리케이션 안에서 Micrometer로 재야 합니다. 무엇을 어느 구간으로 잴지는 [03](./03-design-considerations.md)의 D-06에서 정합니다.
+- k6는 애플리케이션, PostgreSQL과 같은 Docker 네트워크의 컨테이너로 띄워 직접 접속합니다. `host.docker.internal`로 호스트의 애플리케이션에 접속하면 Docker Desktop 네트워크 프록시 때문에 결과가 흔들렸습니다([LOAD_TEST](./LOAD_TEST.md) 2절). 작업 환경의 Docker 컨텍스트는 Docker Desktop(`desktop-linux`)입니다.
+- 통과 기준은 스크립트(`thresholds`)에 두지 않고, 결과는 [LOAD_TEST](./LOAD_TEST.md)에서 해석합니다.
+- 주의: k6가 재는 것은 HTTP 요청의 지연입니다. §1과 §4의 p95는 "적재 → 알림 출력" 지연이므로 애플리케이션 안에서 Micrometer로 재야 합니다. 무엇을 어느 구간으로 잴지는 [DESIGN_DECISIONS](./DESIGN_DECISIONS.md)의 D-06에서 정합니다.
 - k6의 Prometheus remote write 출력(`experimental-prometheus-rw`)은 실험 기능이고 2.4.0에서 deprecated 되어 3.0에서 제거될 예정이므로 쓰지 않습니다. k6 결과는 종료 요약으로 보고, 애플리케이션 지표는 Prometheus가 수집합니다.
 
 ## 11. 관측성: Micrometer와 Prometheus (TS-12)
@@ -209,7 +209,7 @@ Spring Boot BOM이 관리하는 의존성(Kotlin, Hibernate, Flyway, Testcontain
 - 통합 테스트에서 Prometheus 출력을 확인하려면 테스트 클래스에 `@AutoConfigureMetrics`를 붙입니다. `@SpringBootTest`는 기본적으로 메모리 레지스트리만 만들기 때문입니다.
 - Prometheus 서버는 `compose.yaml`에 `prom/prometheus:v3.13.5`로 띄웁니다. 3.13은 현재 LTS(2027-07-31까지 지원)이고, 최신 안정 버전 3.16은 LTS가 아니라 2026-12-16에 지원이 끝납니다. 설정 파일은 `/etc/prometheus/prometheus.yml`에 마운트하고, `scrape_interval`을 명시하고(기본값 1분), 수집 대상은 `host.docker.internal:8080`의 `/actuator/prometheus`로 둡니다(기본 경로는 `/metrics`).
 - Spring Boot의 Docker Compose 지원은 `bootRun` 때마다 compose의 모든 서비스를 띄우므로 Prometheus도 함께 시작됩니다. Prometheus에 대응하는 서비스 연결은 없으므로 애플리케이션 설정에는 영향을 주지 않습니다.
-- 무엇을 셀지(채널별 적재 건수, 알림 출력 건수의 정의와 태그)는 [03](./03-design-considerations.md)의 D-06에서 정합니다.
+- 무엇을 셀지(채널별 적재 건수, 알림 출력 건수의 정의와 태그)는 [DESIGN_DECISIONS](./DESIGN_DECISIONS.md)의 D-06에서 정합니다.
 
 ## 12. 로컬 실행 환경 (TS-13)
 
@@ -234,7 +234,7 @@ Initializr(Boot 4.2.0, Kotlin, Java 21)가 생성한 골격에서 아래만 바�
 
 ## 14. 확인 필요
 
-아래 항목은 문서와 바이트코드로는 문제가 없어 보였지만 실제로 실행해 보지 않은 것들입니다. 2026-12-03에 프로젝트 골격의 스모크 테스트로 다섯 항목을 확인했습니다. 스모크 테스트는 단위 `DescribeSpec` 하나(`TimeConfigSpec`)와 Testcontainers를 쓰는 통합 `BehaviorSpec` 하나(`ApplicationSmokeSpec`, 검증 3건)입니다. 아래 표의 클래스 이름은 확인 당시의 이름입니다. 이후 테스트 클래스 이름을 `<대상>Test`로 바꾸고(`ApplicationSmokeTest`, `SchemaTest`), 같은 내용을 통합 테스트가 확인하는 `TimeConfigSpec`은 지웠습니다([07](./07-ai-review-log.md) R-024).
+아래 항목은 문서와 바이트코드로는 문제가 없어 보였지만 실제로 실행해 보지 않은 것들입니다. 2026-12-03에 프로젝트 골격의 스모크 테스트로 다섯 항목을 확인했습니다. 스모크 테스트는 단위 `DescribeSpec` 하나(`TimeConfigSpec`)와 Testcontainers를 쓰는 통합 `BehaviorSpec` 하나(`ApplicationSmokeSpec`, 검증 3건)입니다. 아래 표의 클래스 이름은 확인 당시의 이름입니다. 이후 테스트 클래스 이름을 `<대상>Test`로 바꾸고(`ApplicationSmokeTest`, `SchemaTest`), 같은 내용을 통합 테스트가 확인하는 `TimeConfigSpec`은 지웠습니다([AI_REVIEW_LOG](./AI_REVIEW_LOG.md) R-024).
 
 | 항목 | 확인 방법 | 결과(2026-12-03) |
 |---|---|---|
@@ -250,11 +250,11 @@ Initializr(Boot 4.2.0, Kotlin, Java 21)가 생성한 골격에서 아래만 바�
 
 - Gradle 툴체인이 foojay 플러그인(1.0.0)으로 JDK 21(Temurin 21.0.13)을 내려받아 빌드와 테스트에 썼습니다.
 - `./gradlew bootRun`을 실행하자 Spring Boot의 Docker Compose 지원이 `postgres:18.7`과 `prom/prometheus:v3.13.5`를 띄웠고, 애플리케이션을 끄자 두 컨테이너도 멈췄습니다. Prometheus는 `host.docker.internal:8080/actuator/prometheus`를 정상(`up`)으로 수집했습니다.
-- JVM, Clock, DB 세션 시간대가 모두 Asia/Seoul이었습니다([03](./03-design-considerations.md) D-09). compose의 PostgreSQL은 `psql`로 접속해도 `Asia/Seoul`과 `+09:00`을 돌려주므로, 서버 설정도 KST입니다.
+- JVM, Clock, DB 세션 시간대가 모두 Asia/Seoul이었습니다([DESIGN_DECISIONS](./DESIGN_DECISIONS.md) D-09). compose의 PostgreSQL은 `psql`로 접속해도 `Asia/Seoul`과 `+09:00`을 돌려주므로, 서버 설정도 KST입니다.
 
 ## 15. 이 문서에서 정하지 않은 것
 
-- 메시지 큐 같은 추가 인프라는 도입하지 않는 쪽에서 출발합니다. 쓰기 경로를 정하는 [03](./03-design-considerations.md)의 D-01에서 필요성이 드러나면 근거와 함께 먼저 제안합니다(`CLAUDE.md` 작업 원칙).
+- 메시지 큐 같은 추가 인프라는 도입하지 않는 쪽에서 출발합니다. 쓰기 경로를 정하는 [DESIGN_DECISIONS](./DESIGN_DECISIONS.md)의 D-01에서 필요성이 드러나면 근거와 함께 먼저 제안합니다(`CLAUDE.md` 작업 원칙).
 - 관측 지표의 정의와 지연 측정 구간은 D-06, 테스트 시나리오는 D-08에서 정합니다.
 
 ## 16. CI: GitHub Actions (TS-14)
@@ -275,9 +275,9 @@ Initializr(Boot 4.2.0, Kotlin, Java 21)가 생성한 골격에서 아래만 바�
 
 - 2026-12-03에 사용자가 PR마다 Claude가 코드 리뷰를 남기는 워크플로를 추가하기로 했습니다. 워크플로는 `.github/workflows/claude-review.yml`이고, `anthropics/claude-code-action@v1`과 모델 `claude-opus-5-5`를 씁니다.
 - 실행 시점은 PR을 열거나(opened), 커밋을 올리거나(synchronize), 초안을 리뷰 요청 상태로 바꾸거나(ready_for_review), 다시 열 때(reopened)입니다. 초안 PR은 건너뜁니다. 같은 PR에 새 커밋이 오면 진행 중인 리뷰를 취소하고 최신 커밋을 리뷰합니다.
-- 결과는 인라인 코멘트와 종합 코멘트 하나로 남습니다. 종합 코멘트에는 판정(머지 가능, 머지 불가, 판정 보류)과 P1~P3 이슈 수를 적고, 새 커밋마다 같은 코멘트를 갱신합니다. 리뷰는 PR 승인, 변경 요청, 커밋 상태를 만들지 않습니다. 따라서 체크 목록에 보이는 `Claude code review` job의 성공은 리뷰가 끝까지 실행됐다는 뜻일 뿐이고, 판정은 종합 코멘트에서 확인합니다. 머지 조건에는 이 판정이 들어갑니다(`CLAUDE.md` "브랜치, 커밋, PR" 절, [06](./06-submission-and-ai-usage.md) 2절).
+- 결과는 인라인 코멘트와 종합 코멘트 하나로 남습니다. 종합 코멘트에는 판정(머지 가능, 머지 불가, 판정 보류)과 P1~P3 이슈 수를 적고, 새 커밋마다 같은 코멘트를 갱신합니다. 리뷰는 PR 승인, 변경 요청, 커밋 상태를 만들지 않습니다. 따라서 체크 목록에 보이는 `Claude code review` job의 성공은 리뷰가 끝까지 실행됐다는 뜻일 뿐이고, 판정은 종합 코멘트에서 확인합니다. 머지 조건에는 이 판정이 들어갑니다(`CLAUDE.md` "브랜치, 커밋, PR" 절, [SUBMISSION](./SUBMISSION.md) 2절).
 - 리뷰 관점은 `CLAUDE.md`와 이 저장소의 결정 문서를 기준으로 합니다(스펙 근거, 원문 보존, `Asia/Seoul`과 `Clock`, `card_number` 비저장, Boot 4·Jackson 3 관용구, Kotest 규칙 등). 리뷰 job은 테스트를 실행하지 않고 코드 분석만 합니다.
-- 리뷰는 운영 전제(인스턴스 여러 개가 하나의 PostgreSQL을 함께 쓰고 수백만 건 규모의 트래픽을 처리, [03](./03-design-considerations.md) D-07)를 기준으로 합니다. 그래서 리뷰 관점에 동시성·다중 인스턴스(DB 제약과 원자적 SQL, SKIP LOCKED 작업 분배, 트랜잭션 경계)와 처리량·지연(배치 적재, 폴링 쿼리 비용, 메모리·커넥션 상한)을 따로 두었습니다. 동시 실행에서 중복 적재나 알림 중복·누락이 생기는 경쟁 조건은 P1, 수백만 건 규모에서 처리량이나 지연 목표를 깨는 구조적 병목은 P2입니다. 새 인프라(메시지 큐 등)는 요구하지 않고, PostgreSQL만으로 해결할 수 없다는 근거가 있을 때만 확인 사항으로 남깁니다.
+- 리뷰는 운영 전제(인스턴스 여러 개가 하나의 PostgreSQL을 함께 쓰고 수백만 건 규모의 트래픽을 처리, [DESIGN_DECISIONS](./DESIGN_DECISIONS.md) D-07)를 기준으로 합니다. 그래서 리뷰 관점에 동시성·다중 인스턴스(DB 제약과 원자적 SQL, SKIP LOCKED 작업 분배, 트랜잭션 경계)와 처리량·지연(배치 적재, 폴링 쿼리 비용, 메모리·커넥션 상한)을 따로 두었습니다. 동시 실행에서 중복 적재나 알림 중복·누락이 생기는 경쟁 조건은 P1, 수백만 건 규모에서 처리량이나 지연 목표를 깨는 구조적 병목은 P2입니다. 새 인프라(메시지 큐 등)는 요구하지 않고, PostgreSQL만으로 해결할 수 없다는 근거가 있을 때만 확인 사항으로 남깁니다.
 - 인증: Claude 호출에는 저장소 시크릿 `CLAUDE_CODE_OAUTH_TOKEN`을 쓰고, GitHub API 호출에는 `github_token` 입력으로 넘긴 `GITHUB_TOKEN`을 씁니다. `github_token`을 넘기지 않으면 액션이 OIDC로 Claude GitHub App 토큰을 따로 받는데, 이 토큰에는 job의 `permissions`가 적용되지 않습니다(액션의 `src/github/token.ts`, `docs/security.md`). 그래서 `GITHUB_TOKEN`을 넘겨 권한을 `contents: read`, `pull-requests: write`, `checks: read`, `statuses: read`로 제한합니다. 저장소 설정에서 GitHub Actions의 PR 승인이 꺼져 있으므로(`can_approve_pull_request_reviews: false`), 리뷰 job은 PR을 승인할 수 없습니다. 코멘트 작성자는 `github-actions[bot]`으로 표시됩니다.
 - 공개 저장소에 맞춘 설정: 액션은 포크에서 온 PR을 기본값으로 건너뛰고(`allow_fork_prs` 기본값 `false`), 쓰기 권한이 없는 사용자가 실행하면 리뷰를 거부합니다. `show_full_output`은 도구 실행 결과 전체를 Actions 로그에 남기므로 켜지 않습니다.
 - 러너는 `ubuntu-24.04`, `actions/checkout`은 `ci.yml`과 같은 v7을 씁니다.

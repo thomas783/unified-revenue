@@ -7,7 +7,7 @@ import com.assignment.revenue.ingest.domain.RevenueType
 import org.springframework.stereotype.Component
 import tools.jackson.databind.JsonNode
 
-/** 온라인쇼핑 채널 필드. product_type을 읽고, 네이버 배송비 라인인지 판단한다(docs/02 S-11). */
+/** 온라인쇼핑 채널 필드. product_type을 읽고, 네이버 배송비 라인인지 판단한다(docs/SPEC_DECISIONS.md S-11). */
 @Component
 class OnlineShoppingFieldsParser : ChannelFieldsParser {
     override val revenueType = RevenueType.ONLINE_SHOPPING
@@ -31,7 +31,7 @@ class OnlineShoppingFieldsParser : ChannelFieldsParser {
         const val SOURCE = "source"
         const val PRODUCT_TYPE = "product_type"
 
-        // 네이버 스마트스토어는 배송비를 product_type이 DELIVERY인 별도 라인으로 보낸다(과제 정의서 §2.5 샘플, docs/01).
+        // 네이버 스마트스토어는 배송비를 product_type이 DELIVERY인 별도 라인으로 보낸다(과제 정의서 §2.5 샘플, docs/SAMPLE_DATA.md).
         const val NAVER_SMARTSTORE = "NAVER_SMARTSTORE"
         const val SHIPPING_PRODUCT_TYPE = "DELIVERY"
     }

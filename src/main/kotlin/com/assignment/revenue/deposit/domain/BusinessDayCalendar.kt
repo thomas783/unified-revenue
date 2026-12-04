@@ -4,8 +4,8 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 
 /**
- * 주말과 관공서 공휴일을 뺀 영업일 달력(docs/02 S-06, S-07).
- * 공휴일 행이 하나라도 있는 연도만 적재된 연도로 보고, 적재되지 않은 연도의 날짜는 영업일인지 판단하지 않는다(docs/09-erd.md 3.5절).
+ * 주말과 관공서 공휴일을 뺀 영업일 달력(docs/SPEC_DECISIONS.md S-06, S-07).
+ * 공휴일 행이 하나라도 있는 연도만 적재된 연도로 보고, 적재되지 않은 연도의 날짜는 영업일인지 판단하지 않는다(docs/ERD.md 3.5절).
  */
 class BusinessDayCalendar(
     private val holidays: Set<LocalDate>,

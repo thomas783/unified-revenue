@@ -14,7 +14,7 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 
 /**
- * 승인(revenue)과 취소(revenue_claim)가 함께 가진 컬럼(docs/09-erd.md 3.1~3.2절).
+ * 승인(revenue)과 취소(revenue_claim)가 함께 가진 컬럼(docs/ERD.md 3.1~3.2절).
  * 행은 적재 SQL(RevenueIngestRepository)이 여러 행 INSERT … ON CONFLICT로 넣으므로 애플리케이션은 이 엔티티를 만들지 않는다.
  * 원문과 적재 결과 컬럼은 updatable = false라 UPDATE에 들어가지 않는다. 입금예정일 보강 상태만 이 엔티티의 메서드로 바꾸므로,
  * UPDATE 문은 보강 컬럼만 담은 같은 문장이 되어 JDBC 배치로 묶인다.
@@ -56,7 +56,7 @@ abstract class RevenueBaseEntity {
     lateinit var businessDate: LocalDate
         protected set
 
-    /** 받은 레코드 원문에서 card_number를 뺀 JSON(docs/03 D-10). */
+    /** 받은 레코드 원문에서 card_number를 뺀 JSON(docs/DESIGN_DECISIONS.md D-10). */
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "raw_payload", nullable = false, updatable = false)
     lateinit var rawPayload: String
@@ -66,7 +66,7 @@ abstract class RevenueBaseEntity {
     lateinit var receivedAt: OffsetDateTime
         protected set
 
-    /** 저장 시각(DB 기본값 clock_timestamp()). 알림 지연의 시작점이다(docs/02 S-01). */
+    /** 저장 시각(DB 기본값 clock_timestamp()). 알림 지연의 시작점이다(docs/SPEC_DECISIONS.md S-01). */
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     lateinit var createdAt: OffsetDateTime
         protected set
@@ -76,7 +76,7 @@ abstract class RevenueBaseEntity {
     var depositStatus: DepositStatus = DepositStatus.PENDING
         protected set
 
-    /** 입금예정일. 취소 행에서는 차감 예정일이다(docs/02 S-08). */
+    /** 입금예정일. 취소 행에서는 차감 예정일이다(docs/SPEC_DECISIONS.md S-08). */
     @Column(name = "deposit_date")
     var depositDate: LocalDate? = null
         protected set
@@ -93,7 +93,7 @@ abstract class RevenueBaseEntity {
     var depositCalculatedAt: OffsetDateTime? = null
         protected set
 
-    /** 입금예정일 계산 결과를 기록한다. 공휴일이 없는 연도에 닿았으면 그 연도를 기다리는 상태로 둔다(docs/09-erd.md E-11). */
+    /** 입금예정일 계산 결과를 기록한다. 공휴일이 없는 연도에 닿았으면 그 연도를 기다리는 상태로 둔다(docs/ERD.md E-11). */
     fun recordDepositDate(result: DepositDateResult, calculatedAt: OffsetDateTime) {
         depositAttempts += 1
         when (result) {

@@ -6,7 +6,7 @@ import jakarta.persistence.Id
 import jakarta.persistence.Table
 
 /**
- * 사업장. 운영에는 이미 있는 테이블이라고 가정한다(docs/02 S-13).
+ * 사업장. 운영에는 이미 있는 테이블이라고 가정한다(docs/SPEC_DECISIONS.md S-13).
  */
 @Entity
 @Table(name = "business")

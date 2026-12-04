@@ -10,7 +10,7 @@ import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
 
 /**
- * 알림 대기 행 하나를 출력한다(docs/03 D-02).
+ * 알림 대기 행 하나를 출력한다(docs/DESIGN_DECISIONS.md D-02).
  * 행을 잠근 트랜잭션 안에서 출력하고 출력 시각을 기록하므로, 리스너와 주기 조회가 같은 행을 동시에 잡아도 한 번만 출력한다.
  * 출력한 뒤 커밋하기 전에 프로세스가 멈추면 출력 기록이 없으므로 그 행은 다시 출력된다(유일하게 남는 중복 구간).
  */
@@ -42,7 +42,7 @@ class FirstSaleNotificationPrinter(
         val revenue = notification.revenue
         latencyFromStored.record(Duration.between(revenue.createdAt, printedAt))
         latencyFromReceived.record(Duration.between(revenue.receivedAt, printedAt))
-        // 과제 §4 관측성: 채널(revenue_type)별 알림 출력 건수(docs/03 D-06).
+        // 과제 §4 관측성: 채널(revenue_type)별 알림 출력 건수(docs/DESIGN_DECISIONS.md D-06).
         meterRegistry.counter("first.sale.notifications.printed", "revenue_type", revenue.revenueType.name).increment()
         return true
     }

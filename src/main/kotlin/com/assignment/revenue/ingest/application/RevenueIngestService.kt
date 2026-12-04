@@ -11,7 +11,7 @@ import java.time.Clock
 import java.time.OffsetDateTime
 
 /**
- * 표준 포맷 매출 레코드를 적재한다(docs/03 D-05).
+ * 표준 포맷 매출 레코드를 적재한다(docs/DESIGN_DECISIONS.md D-05).
  *
  * 레코드를 검증하고, 통과한 레코드를 RevenueIngestWriter로 저장한 뒤 지표를 남긴다.
  * 저장이 데드락이나 직렬화 오류로 실패하면 다시 부른다. 재시도마다 새 트랜잭션이 열려야 하므로

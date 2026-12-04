@@ -19,7 +19,7 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 
 /**
- * 검증을 통과한 레코드를 트랜잭션 하나로 저장한다(docs/03 D-05, docs/09-erd.md 5절).
+ * 검증을 통과한 레코드를 트랜잭션 하나로 저장한다(docs/DESIGN_DECISIONS.md D-05, docs/ERD.md 5절).
  *
  * - 승인은 revenue, 취소는 revenue_claim에 넣고, 이미 저장된 행은 갱신하지 않는다.
  * - 테이블 순서(revenue → revenue_claim → first_sale_notification)와 유일 키 순서를 고정해 데드락을 막는다.
@@ -104,7 +104,7 @@ class RevenueIngestWriter(
             if (checkNotNull(sameAsStored[record.key]) { "Stored row not found for ${record.key}" }) {
                 outcomes += record.outcome(IngestResult.DUPLICATE, "이미 저장된 레코드입니다.")
             } else {
-                // 같은 키, 같은 종류인데 내용이 다른 재전송은 저장하지 않고 드러내기만 한다(docs/09-erd.md E-8).
+                // 같은 키, 같은 종류인데 내용이 다른 재전송은 저장하지 않고 드러내기만 한다(docs/ERD.md E-8).
                 log.warn("Ignored conflicting record: table={}, source={}, sourceTxnId={}", table, record.source, record.sourceTxnId)
                 outcomes += record.outcome(IngestResult.CONFLICT, "같은 키로 내용이 다른 레코드가 이미 저장되어 있습니다.")
             }
@@ -114,7 +114,7 @@ class RevenueIngestWriter(
     /**
      * 새로 저장된 승인 가운데 첫 매출 알림 조건을 만족하는 레코드를 모두 알림 대기 행 후보로 넘긴다.
      * 같은 키의 클레임이 있는 후보를 거른 뒤 사업장·영업일마다 배열 순서상 첫 건을 고르는 일은
-     * 리포지토리 SQL이 한다(docs/02 S-03, S-12).
+     * 리포지토리 SQL이 한다(docs/SPEC_DECISIONS.md S-03, S-12).
      */
     private fun createNotifications(created: List<RevenueRecord>, approvalIds: Map<RecordKey, Long>): List<Long> {
         val today = LocalDate.now(clock)

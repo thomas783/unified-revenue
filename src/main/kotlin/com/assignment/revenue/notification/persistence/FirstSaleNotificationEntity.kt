@@ -14,7 +14,7 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 
 /**
- * 첫 매출 알림 대기 행(트랜잭셔널 아웃박스, docs/03 D-02). 사업장·영업일마다 한 행만 생긴다.
+ * 첫 매출 알림 대기 행(트랜잭셔널 아웃박스, docs/DESIGN_DECISIONS.md D-02). 사업장·영업일마다 한 행만 생긴다.
  * 행은 적재 트랜잭션의 SQL(INSERT … SELECT DISTINCT ON … ON CONFLICT)이 넣고, 디스패처가 출력한 뒤 printed_at을 채운다.
  */
 @Entity

@@ -6,7 +6,7 @@ import java.time.OffsetDateTime
 
 /**
  * 검증을 통과한 표준 포맷 매출 레코드.
- * payload는 받은 원문에서 card_number를 뺀 것이고(docs/03 D-10), detail은 revenue_type별로 시스템이 해석한 채널 필드다.
+ * payload는 받은 원문에서 card_number를 뺀 것이고(docs/DESIGN_DECISIONS.md D-10), detail은 revenue_type별로 시스템이 해석한 채널 필드다.
  */
 class RevenueRecord(
     val index: Int,

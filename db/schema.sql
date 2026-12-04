@@ -3,7 +3,7 @@
 -- 애플리케이션은 이 파일을 실행하지 않는다. 스키마를 바꿀 때는 새 마이그레이션을 추가하고 이 파일도 함께 고친다.
 -- 두 결과가 같은지는 SchemaTest가 카탈로그(컬럼, 제약, 인덱스, 시퀀스, 주석)를 비교해 확인한다.
 -- 공휴일 데이터는 DDL이 아니므로 넣지 않았다(V2__insert_holidays_2026_2027.sql).
--- 설계 근거는 docs/09-erd.md에 있다. 모든 DDL은 IF NOT EXISTS로 작성해 다시 실행해도 같은 결과가 나온다.
+-- 설계 근거는 docs/ERD.md에 있다. 모든 DDL은 IF NOT EXISTS로 작성해 다시 실행해도 같은 결과가 나온다.
 
 -- 매출(승인). 표준 포맷의 status가 APPROVED인 레코드만 담는다(E-7, E-9).
 CREATE SEQUENCE IF NOT EXISTS revenue_id_seq INCREMENT BY 50;

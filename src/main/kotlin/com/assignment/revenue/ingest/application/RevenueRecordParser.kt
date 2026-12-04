@@ -13,7 +13,7 @@ import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
 
 /**
- * 공통 필드는 이곳에서 엄격하게 검증하고, 채널별 필드는 revenue_type별 전략(ChannelFieldsParser)에 맡긴다(docs/03 D-05 V2).
+ * 공통 필드는 이곳에서 엄격하게 검증하고, 채널별 필드는 revenue_type별 전략(ChannelFieldsParser)에 맡긴다(docs/DESIGN_DECISIONS.md D-05 V2).
  * 전략은 Spring 빈 목록으로 주입받는다. revenue_type마다 전략이 정확히 하나씩 있는지 생성할 때 검사하므로,
  * 빠지거나 겹치면 이 빈을 만들지 못해 애플리케이션이 뜨지 않는다.
  */
@@ -69,7 +69,7 @@ class RevenueRecordParser(channelFieldsParsers: List<ChannelFieldsParser>) {
         }
 
         // card_number는 revenue_type과 상관없이 지운다. 카드 처리기로 옮기면 revenue_type을 잘못 붙인 레코드에
-        // 섞여 온 card_number가 저장된다(docs/03 D-10).
+        // 섞여 온 card_number가 저장된다(docs/DESIGN_DECISIONS.md D-10).
         val payload = (node as ObjectNode).deepCopy().apply { remove(CARD_NUMBER) }
         unstorableTextReason(payload)?.let { return invalid(it) }
         return ParseResult.Valid(
