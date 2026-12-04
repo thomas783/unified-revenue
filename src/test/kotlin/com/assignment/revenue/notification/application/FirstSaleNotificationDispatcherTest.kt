@@ -13,6 +13,7 @@ import io.kotest.core.spec.style.BehaviorSpec
 import io.kotest.extensions.spring.SpringExtension
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.micrometer.core.instrument.MeterRegistry
@@ -81,6 +82,33 @@ class FirstSaleNotificationDispatcherTest(
         )
     }
 
+    // 사업장마다 하나씩, 출력 대기 행 count개를 이벤트 없이 한 번에 만든다.
+    fun insertPendingRows(count: Int) {
+        jdbcTemplate.update(
+            """
+            WITH inserted AS (
+                INSERT INTO revenue (business_id, revenue_type, source, source_txn_id, status, amount,
+                                     transacted_at, business_date, raw_payload, received_at)
+                SELECT 100000 + g, 'CARD', 'SHINHAN', 'BULK' || g, 'APPROVED', 15000,
+                       ?::timestamptz, ?::date, '{}'::jsonb, clock_timestamp()
+                FROM generate_series(1, ?) AS g
+                RETURNING id, business_id
+            )
+            INSERT INTO first_sale_notification (business_id, business_date, revenue_id, payload)
+            SELECT business_id, ?::date, id,
+                   '{"business_name": "대량", "transacted_time": "09:14", "channel_name": "신한카드", "amount": 15000}'::jsonb
+            FROM inserted
+            """.trimIndent(),
+            "${today}T09:14:05+09:00",
+            today,
+            count,
+            today,
+        )
+    }
+
+    fun unprintedCount(): Long =
+        checkNotNull(jdbcTemplate.queryForObject<Long>("SELECT count(*) FROM first_sale_notification WHERE printed_at IS NULL"))
+
     given("알림 대기 행이 생기면") {
 
         `when`("적재 트랜잭션이 커밋되면") {
@@ -118,6 +146,40 @@ class FirstSaleNotificationDispatcherTest(
 
             then("알림 대기 행의 id를 멱등 키로 넘긴다") {
                 recordingNotificationOutput.idempotencyKeys() shouldContainExactly listOf(id.toString())
+            }
+        }
+
+        `when`("출력할 행이 없을 때 주기 조회가 돌면") {
+            reset()
+            firstSaleNotificationDispatcher.dispatchPending()
+
+            then("아무것도 출력하지 않는다") {
+                recordingNotificationOutput.messages() shouldHaveSize 0
+            }
+        }
+
+        `when`("주기 조회 한 묶음(500행)보다 많은 행이 남아 있으면") {
+            reset()
+            insertPendingRows(501)
+            firstSaleNotificationDispatcher.dispatchPending()
+
+            then("가득 찬 묶음 다음 묶음까지 이어서 조회해 모두 출력한다") {
+                recordingNotificationOutput.messages() shouldHaveSize 501
+                unprintedCount() shouldBe 0L
+            }
+        }
+
+        `when`("문구 재료가 깨진 행이 함께 남아 있으면") {
+            reset()
+            val broken = insertPendingWithoutEvent(1004)
+            jdbcTemplate.update("UPDATE first_sale_notification SET payload = '{}'::jsonb WHERE id = ?", broken)
+            insertPendingWithoutEvent(1005)
+            firstSaleNotificationDispatcher.dispatchPending()
+
+            then("깨진 행은 출력 기록 없이 남겨 다음 주기에 다시 시도하게 하고, 나머지 행은 출력한다") {
+                recordingNotificationOutput.messages() shouldHaveSize 1
+                printedAt(1004).shouldBeNull()
+                printedAt(1005).shouldNotBeNull()
             }
         }
 
