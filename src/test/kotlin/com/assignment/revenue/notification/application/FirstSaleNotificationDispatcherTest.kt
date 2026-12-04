@@ -202,6 +202,36 @@ class FirstSaleNotificationDispatcherTest(
             }
         }
 
+        `when`("출력 기록을 남기는 UPDATE가 실패하면") {
+            reset()
+            insertPendingWithoutEvent(1007)
+            // 출력 기록(printed_at)을 남기는 UPDATE만 실패시킨다. 연결이 끊기는 것처럼 출력 쪽이 아니라 DB 쪽 작업이 실패하는 경우다.
+            jdbcTemplate.execute(
+                """
+                CREATE OR REPLACE FUNCTION test_fail_mark_printed() RETURNS trigger AS $$
+                BEGIN RAISE EXCEPTION 'injected failure'; END
+                $$ LANGUAGE plpgsql
+                """.trimIndent(),
+            )
+            jdbcTemplate.execute(
+                "CREATE TRIGGER test_fail_mark_printed BEFORE UPDATE ON first_sale_notification FOR EACH ROW EXECUTE FUNCTION test_fail_mark_printed()",
+            )
+            try {
+                firstSaleNotificationDispatcher.dispatchPending()
+            } finally {
+                jdbcTemplate.execute("DROP TRIGGER IF EXISTS test_fail_mark_printed ON first_sale_notification")
+                jdbcTemplate.execute("DROP FUNCTION IF EXISTS test_fail_mark_printed()")
+            }
+            val printedWhileFailing = recordingNotificationOutput.messages().size
+            firstSaleNotificationDispatcher.dispatchPending()
+
+            then("기록하지 못한 행은 출력하지 않고 남겨 두었다가, 다음 주기 조회에서 한 번만 출력한다") {
+                printedWhileFailing shouldBe 0
+                recordingNotificationOutput.messages() shouldHaveSize 1
+                printedAt(1007).shouldNotBeNull()
+            }
+        }
+
         `when`("여러 스레드가 같은 행을 동시에 출력하려 하면") {
             reset()
             val id = insertPendingWithoutEvent(1003)

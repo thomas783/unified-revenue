@@ -1,6 +1,6 @@
 # 지표와 로그
 
-> 상태: 결정 (2026-12-04). 애플리케이션이 내보내는 Micrometer 지표, 첫 매출 알림 지연을 재는 방법, 운영 로그, 계측하지 않는 값, 로컬에서 확인하는 방법을 정리합니다.
+> 상태: 결정 (2026-12-04 작성, 2026-12-05 개정). 애플리케이션이 내보내는 Micrometer 지표, 첫 매출 알림 지연을 재는 방법, 운영 로그, 계측하지 않는 값, 로컬에서 확인하는 방법을 정리합니다.
 
 과제 정의서 §4는 채널별 적재 건수와 알림 출력 건수를 확인할 수 있어야 하고, 적재 완료부터 콘솔 출력까지의 p95가 10초 이내여야 한다고 요구합니다. 이 프로젝트에서 채널은 revenue_type 3개(`CARD`, `DELIVERY_APP`, `ONLINE_SHOPPING`)입니다([SPEC_DECISIONS.md](SPEC_DECISIONS.md) S-16). 무엇을 어떻게 셀지 정한 근거는 [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) D-06에 있습니다.
 
@@ -49,9 +49,9 @@ Spring Boot Actuator가 기본으로 등록하는 JVM 지표 등도 같은 엔�
 |---|---|---|
 | `revenue.received_at` | 적재 API가 요청 본문을 받은 직후, 레코드를 검증하기 전 | 애플리케이션 `Clock` |
 | `revenue.created_at` | 매출 행을 INSERT할 때(컬럼 기본값) | DB `clock_timestamp()` |
-| `first_sale_notification.printed_at` | 콘솔 출력이 반환된 직후, 대기 행을 잠근 같은 트랜잭션 안 | DB `clock_timestamp()` |
+| `first_sale_notification.printed_at` | 콘솔에 출력하기 직전, 대기 행을 잠근 같은 트랜잭션 안 | DB `clock_timestamp()` |
 
-- 공식 지표 `first.sale.notification.latency`는 `printed_at - created_at`입니다. 시작과 끝을 같은 DB 시계로 재므로 인스턴스 사이의 시계 차이가 들어가지 않습니다. `created_at`은 커밋보다 몇 ms 이르므로, 지연을 조금 길게 잡는 쪽입니다([DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) D-06).
+- 공식 지표 `first.sale.notification.latency`는 `printed_at - created_at`입니다. 시작과 끝을 같은 DB 시계로 재므로 인스턴스 사이의 시계 차이가 들어가지 않습니다. `printed_at`은 출력 기록이 실패했을 때 다시 출력하지 않도록 출력보다 먼저 기록하므로(D-02), 끝점은 출력 직전입니다. 그 차이는 출력 호출 한 번의 시간입니다. `created_at`은 커밋보다 몇 ms 이르므로, 지연을 조금 길게 잡는 쪽입니다([DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) D-06).
 - 보조 지표 `first.sale.notification.latency.from.received`는 `printed_at - received_at`입니다. 시작점이 애플리케이션 시계이므로, 애플리케이션과 DB 사이의 시계 차이가 그대로 더해집니다.
 - 타이머 값은 알림을 출력한 인스턴스의 메모리에 쌓이고, 재시작하면 초기화됩니다. 부하 테스트는 DB에 남은 시각으로 `percentile_cont`를 계산했습니다. 쿼리는 [LOAD_TEST.md](LOAD_TEST.md) 13절에, 결과는 같은 문서 7절에 있습니다.
 

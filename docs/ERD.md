@@ -1,6 +1,6 @@
 # ERD와 테이블 설계
 
-> 상태: 결정 (2026-12-03, 2026-12-04 갱신). 결정 문서([SPEC_DECISIONS](./SPEC_DECISIONS.md), [DESIGN_DECISIONS](./DESIGN_DECISIONS.md))에서 정한 내용을 테이블 구조로 옮긴 문서입니다. 7절의 E-1~E-10은 사용자가 정했고, E-11과 5절의 적재 순서 규칙은 PR #7 리뷰의 지적을 반영해 정했습니다. E-11은 2026-12-04에 사용자가 다시 바꿨습니다. 제출하는 스키마의 원본은 Flyway 마이그레이션 SQL `src/main/resources/db/migration/V1__create_schema.sql` 한 파일이며, 이 문서는 그 설계 근거입니다.
+> 상태: 결정 (2026-12-03, 2026-12-04, 2026-12-05 갱신). 결정 문서([SPEC_DECISIONS](./SPEC_DECISIONS.md), [DESIGN_DECISIONS](./DESIGN_DECISIONS.md))에서 정한 내용을 테이블 구조로 옮긴 문서입니다. 7절의 E-1~E-10은 사용자가 정했고, E-11과 5절의 적재 순서 규칙은 PR #7 리뷰의 지적을 반영해 정했습니다. E-11은 2026-12-04에 사용자가 다시 바꿨습니다. 제출하는 스키마의 원본은 Flyway 마이그레이션 SQL `src/main/resources/db/migration/V1__create_schema.sql` 한 파일이며, 이 문서는 그 설계 근거입니다.
 
 마이그레이션은 처음에 네 파일이었습니다. V1은 스키마, V2는 2026·2027년 공휴일, V3는 사업장 기본키 이름 변경, V4는 승인과 취소를 한 테이블로 합친 변경이었고, 최종 상태를 한 파일로 모은 `db/schema.sql`도 따로 두었습니다. 2026-12-04에 사용자가 네 파일을 V1 하나로 합치고 `db/schema.sql`을 지우기로 했습니다. 제출 전까지 배포한 적이 없어 기준선을 다시 잡아도 안전하고, 한 파일이 읽기 쉽기 때문입니다. 지금 V1에는 최종 스키마와 2026·2027년 공휴일이 함께 있습니다. 앞으로 스키마를 바꿀 때는 새 버전 파일을 추가합니다. 합치기 전의 파일로 만든 로컬 DB는 Flyway 검증에 실패하므로 `docker compose down -v`로 지우고 다시 만들어야 합니다. 이때 로컬 데이터도 함께 지워집니다. 이 문서에 나오는 V2, V3, V4는 합치기 전의 파일을 가리키는 기록입니다.
 
@@ -117,7 +117,7 @@ erDiagram
 | `revenue_id` | `bigint` | N | 알림을 일으킨 승인. `revenue.id` 외래 키 |
 | `payload` | `jsonb` | N | 출력할 문구의 재료(상호명, 거래 시각 HH:mm, 채널 표시 이름, 금액)를 대기 행을 만들 때 채웁니다. 사업장 테이블에 없으면 이때 대체 문구를 넣습니다. 메시지 큐를 도입하면 그대로 메시지 본문이 됩니다(E-2). |
 | `created_at` | `timestamptz` | N | 대기 행을 만든 시각. 매출과 같은 트랜잭션에서 만들어집니다. |
-| `printed_at` | `timestamptz` | Y | 콘솔에 출력한 시각. NULL이면 출력 대기입니다. |
+| `printed_at` | `timestamptz` | Y | 콘솔 출력 시각. 출력 직전에 같은 트랜잭션에서 기록합니다. NULL이면 출력 대기입니다. |
 
 대기 행은 이번 요청에서 새로 저장된 승인 가운데 아래 조건을 모두 만족하는 것으로만 만듭니다.
 
@@ -184,8 +184,8 @@ V4 전에는 `revenue`의 유일 키가 `uk_revenue_source_txn` UNIQUE (`source`
    - 승인과 같은 키의 취소가 다른 인스턴스에서 동시에 커밋되면, 승인 쪽에서 취소 행이 보이지 않아 알림이 나갈 수 있습니다. 이 경우는 "알린 뒤 취소된 경우"와 같게 다루고 다시 알리지 않습니다(S-12).
 2. 알림 디스패처(D-02)
    - 적재 트랜잭션이 커밋되면 커밋 리스너가 그 트랜잭션이 만든 행의 id로 출력을 시도합니다. 리스너가 놓친 행은 5초 주기 조회(`WHERE printed_at IS NULL AND id > :afterId ORDER BY id LIMIT :n`)가 찾습니다. 한 주기 안에서는 앞 묶음의 마지막 id 다음부터 찾으므로, 출력에 실패해 남은 행을 같은 주기에 다시 가져오지 않습니다.
-   - 행마다 `SELECT … WHERE id = :id AND printed_at IS NULL FOR NO KEY UPDATE SKIP LOCKED`로 잠그고(JPA `PESSIMISTIC_WRITE`와 잠금 대기시간 -2를 Hibernate가 이렇게 바꿉니다. `FOR UPDATE`와 달리 외래 키 검사가 거는 `KEY SHARE` 잠금과 부딪히지 않습니다), 출력한 뒤 같은 트랜잭션에서 `printed_at = clock_timestamp()`를 채우고 커밋합니다. 리스너, 주기 조회, 다른 인스턴스가 같은 행을 잡아도 하나만 출력합니다.
-   - 출력하고 커밋하기 전에 프로세스가 멈추면 행 잠금이 풀리고 `printed_at`은 NULL로 남아, 다른 인스턴스가 다시 출력합니다. 이 구간에서만 중복 출력이 생길 수 있습니다(D-02).
+   - 행마다 `SELECT … WHERE id = :id AND printed_at IS NULL FOR NO KEY UPDATE SKIP LOCKED`로 잠그고(JPA `PESSIMISTIC_WRITE`와 잠금 대기시간 -2를 Hibernate가 이렇게 바꿉니다. `FOR UPDATE`와 달리 외래 키 검사가 거는 `KEY SHARE` 잠금과 부딪히지 않습니다), 같은 트랜잭션에서 `printed_at = clock_timestamp()`를 채운 뒤 출력하고 커밋합니다. 기록을 출력보다 먼저 하므로, 기록이 실패하면 출력하지 않습니다. 리스너, 주기 조회, 다른 인스턴스가 같은 행을 잡아도 하나만 출력합니다.
+   - 출력한 뒤 커밋이 실패하거나 커밋하기 전에 프로세스가 멈추면 행 잠금이 풀리고 `printed_at`은 NULL로 남아, 다른 인스턴스가 다시 출력합니다. 이 구간에서만 중복 출력이 생길 수 있습니다(D-02).
 3. 입금예정일 보강 스케줄러(D-01)
    - 1초마다 돌고, 묶음(기본 1,000행) 하나가 트랜잭션 하나입니다. 계산 결과는 엔티티에 기록하고, 커밋할 때 행마다 기본키로 갱신하는 UPDATE를 JDBC 배치로 보냅니다. 스케줄러 스레드는 둘이라 알림 출력의 주기 조회와 서로 기다리지 않습니다.
    - `revenue`에서 승인 행과 취소 행을 가리지 않고 `… WHERE deposit_status = 'PENDING' AND id > :afterId ORDER BY id LIMIT :n FOR NO KEY UPDATE SKIP LOCKED`로 가져와(보강 컬럼만 매핑한 JPA 엔티티 `DepositTargetEntity`, 상태는 부분 인덱스를 쓰도록 리터럴, 한 주기 안에서는 앞 묶음의 마지막 id 다음부터) `holiday`를 참고해 계산한 뒤 `deposit_date`, `deposit_status`, `deposit_calculated_at`을 채웁니다.
