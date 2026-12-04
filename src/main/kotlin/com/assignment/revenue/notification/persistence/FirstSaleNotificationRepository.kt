@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.jpa.repository.QueryHints
+import java.time.LocalDate
 import java.time.OffsetDateTime
 
 interface FirstSaleNotificationRepository : JpaRepository<FirstSaleNotificationEntity, Long> {
@@ -18,6 +19,10 @@ interface FirstSaleNotificationRepository : JpaRepository<FirstSaleNotificationE
      */
     @Query("select n.id from FirstSaleNotificationEntity n where n.printedAt is null and n.id > :afterId order by n.id")
     fun findPendingIdsAfter(afterId: Long, limit: Limit): List<Long>
+
+    /** 영업일에 이미 알림 대기 행이 있는 사업장의 id. 적재 트랜잭션이 상호명을 조회하고 문구를 만들기 전에 후보를 줄이는 데 쓴다. */
+    @Query("select n.businessId from FirstSaleNotificationEntity n where n.businessDate = :businessDate and n.businessId in :businessIds")
+    fun findNotifiedBusinessIds(businessDate: LocalDate, businessIds: Collection<Long>): List<Long>
 
     /**
      * 아직 출력하지 않은 행을 잠근다. 다른 트랜잭션이 잡고 있거나 이미 출력했으면 null이다.

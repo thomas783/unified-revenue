@@ -446,6 +446,16 @@ class RevenueIngestApiTest(
             }
         }
 
+        `when`("이미 알린 사업장과 아직 알리지 않은 사업장의 승인이 한 요청에 섞여 오면") {
+            clearTransactionalTables()
+            post(array(record(1001, "SHINHAN", "80006")))
+            post(array(record(1001, "KB", "80007"), record(1002, "KB", "80008")))
+
+            then("아직 알리지 않은 사업장에만 대기 행을 만든다") {
+                notifiedSourceTxnIds() shouldContainExactly listOf("80006", "80008")
+            }
+        }
+
         `when`("검증에 실패한 레코드가 오면") {
             val before = counter("revenue.ingest.records", "revenue_type", "UNKNOWN", "result", "invalid")
             post(array(record(1001, "SHINHAN", "80006", status = "PENDING")))
