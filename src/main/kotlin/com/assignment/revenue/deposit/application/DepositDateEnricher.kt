@@ -5,11 +5,17 @@ import com.assignment.revenue.deposit.domain.DepositDateResult
 import com.assignment.revenue.deposit.persistence.DepositTable
 import com.assignment.revenue.deposit.persistence.DepositTargetRepository
 import com.assignment.revenue.deposit.persistence.HolidayRepository
+import com.assignment.revenue.deposit.persistence.RevenueClaimRepository
+import com.assignment.revenue.deposit.persistence.RevenueRepository
+import com.assignment.revenue.ingest.persistence.RevenueBaseEntity
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
+import org.springframework.data.domain.Limit
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
 import java.time.LocalDate
+import java.time.OffsetDateTime
 
 /**
  * 원본을 먼저 커밋한 매출과 취소에 입금예정일(business_date 기준 +2 영업일)을 채운다(docs/03 D-01, docs/02 S-06~S-08).
@@ -17,31 +23,46 @@ import java.time.LocalDate
  */
 @Component
 class DepositDateEnricher(
-    private val depositTargetRepository: DepositTargetRepository,
+    revenueRepository: RevenueRepository,
+    revenueClaimRepository: RevenueClaimRepository,
     private val holidayRepository: HolidayRepository,
     private val depositEnrichmentProperties: DepositEnrichmentProperties,
     private val meterRegistry: MeterRegistry,
+    private val clock: Clock,
 ) {
+    private val depositTargetRepositories: Map<DepositTable, DepositTargetRepository<out RevenueBaseEntity>> = mapOf(
+        DepositTable.REVENUE to revenueRepository,
+        DepositTable.REVENUE_CLAIM to revenueClaimRepository,
+    )
 
     /** PENDING 행을 한 묶음 잠가 입금예정일을 채운다. 처리한 행 수를 돌려준다. */
     @Transactional
     fun enrichBatch(table: DepositTable): Int {
-        val targets = depositTargetRepository.lockPending(table, depositEnrichmentProperties.batchSize)
+        val targets = depositTargetRepositories.getValue(table).findPendingForUpdate(Limit.of(depositEnrichmentProperties.batchSize))
         if (targets.isEmpty()) return 0
         val holidays = findHolidays()
         val calendar = BusinessDayCalendar(holidays, loadedYears(holidays))
-        val results = targets.associate { it.id to calendar.plusBusinessDays(it.businessDate, DEPOSIT_BUSINESS_DAYS) }
+        val calculatedAt = OffsetDateTime.now(clock)
+        val results = targets.map { target ->
+            calendar.plusBusinessDays(target.businessDate, DEPOSIT_BUSINESS_DAYS).also { target.recordDepositDate(it, calculatedAt) }
+        }
+        // 바뀐 엔티티는 커밋할 때 배치 UPDATE로 반영된다. 그 전에 지연을 넣어 느린 저장을 재현한다.
         val delay = depositEnrichmentProperties.simulatedDelay
         if (!delay.isZero) Thread.sleep(delay)
-        depositTargetRepository.markCalculated(table, results)
-        record(table, results.values)
+        record(table, results)
         return targets.size
     }
 
     /** 공휴일이 새로 적재된 연도를 기다리던 행을 PENDING으로 되돌린다(docs/09-erd.md E-11). */
     @Transactional
-    fun requeueWaiting(table: DepositTable): Int =
-        depositTargetRepository.requeueWaiting(table, loadedYears(findHolidays()), depositEnrichmentProperties.batchSize)
+    fun requeueWaiting(table: DepositTable): Int {
+        val years = loadedYears(findHolidays())
+        if (years.isEmpty()) return 0
+        val waiting = depositTargetRepositories.getValue(table)
+            .findWaitingCalendarForUpdate(years, Limit.of(depositEnrichmentProperties.batchSize))
+        waiting.forEach { it.requeueDeposit() }
+        return waiting.size
+    }
 
     private fun findHolidays(): Set<LocalDate> = holidayRepository.findAll().mapTo(HashSet()) { it.holidayDate }
 
