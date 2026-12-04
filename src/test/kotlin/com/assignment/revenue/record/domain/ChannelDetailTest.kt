@@ -1,4 +1,4 @@
-package com.assignment.revenue.ingest.domain
+package com.assignment.revenue.record.domain
 
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.booleans.shouldBeFalse

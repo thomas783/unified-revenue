@@ -1,6 +1,6 @@
 package com.assignment.revenue.ingest.application
 
-import com.assignment.revenue.ingest.domain.RevenueRecord
+import com.assignment.revenue.record.domain.RevenueRecord
 
 /** 레코드 하나를 검증한 결과. 잘못된 레코드는 그 건만 INVALID로 응답한다(docs/DESIGN_DECISIONS.md D-05). */
 sealed interface ParseResult {

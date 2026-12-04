@@ -1,4 +1,4 @@
-package com.assignment.revenue.ingest.domain
+package com.assignment.revenue.record.domain
 
 /**
  * revenue_type별로 시스템이 해석하는 채널 필드(docs/DESIGN_DECISIONS.md D-05 V2).

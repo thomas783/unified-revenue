@@ -1,7 +1,7 @@
 package com.assignment.revenue.ingest.application
 
 import com.assignment.revenue.ingest.domain.IngestResult
-import com.assignment.revenue.ingest.domain.RevenueRecord
+import com.assignment.revenue.record.domain.RevenueRecord
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.dao.PessimisticLockingFailureException

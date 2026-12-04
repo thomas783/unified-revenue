@@ -1,4 +1,4 @@
-package com.assignment.revenue.ingest.domain
+package com.assignment.revenue.record.domain
 
 import tools.jackson.databind.node.ObjectNode
 import java.time.LocalDate

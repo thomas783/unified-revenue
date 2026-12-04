@@ -2,7 +2,7 @@ package com.assignment.revenue.ingest.api
 
 import com.assignment.revenue.ingest.application.RecordOutcome
 import com.assignment.revenue.ingest.domain.IngestResult
-import com.assignment.revenue.ingest.domain.RevenueType
+import com.assignment.revenue.record.domain.RevenueType
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe

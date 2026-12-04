@@ -1,8 +1,8 @@
 package com.assignment.revenue.ingest.application.channel.card
 
 import com.assignment.revenue.ingest.application.channel.ChannelFieldsResult
-import com.assignment.revenue.ingest.domain.ChannelDetail
-import com.assignment.revenue.ingest.domain.RevenueType
+import com.assignment.revenue.record.domain.ChannelDetail
+import com.assignment.revenue.record.domain.RevenueType
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.shouldBe
 import tools.jackson.databind.json.JsonMapper

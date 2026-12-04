@@ -1,13 +1,13 @@
 package com.assignment.revenue.ingest.application
 
 import com.assignment.revenue.ingest.domain.IngestResult
-import com.assignment.revenue.ingest.domain.RecordKey
-import com.assignment.revenue.ingest.domain.RecordStatus
-import com.assignment.revenue.ingest.domain.RevenueRecord
 import com.assignment.revenue.ingest.persistence.NotificationRow
 import com.assignment.revenue.ingest.persistence.RevenueIngestRepository
 import com.assignment.revenue.notification.application.FirstSaleNotificationPayloadFactory
 import com.assignment.revenue.notification.application.FirstSaleNotificationsEnqueuedEvent
+import com.assignment.revenue.record.domain.RecordKey
+import com.assignment.revenue.record.domain.RecordStatus
+import com.assignment.revenue.record.domain.RevenueRecord
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.resilience.annotation.ConcurrencyLimit

@@ -1,6 +1,6 @@
 package com.assignment.revenue.notification.domain
 
-import com.assignment.revenue.ingest.domain.RevenueType
+import com.assignment.revenue.record.domain.RevenueType
 
 /**
  * source별 채널 표시 이름(docs/SPEC_DECISIONS.md S-14). 알려진 source를 revenue_type별 enum으로 묶는다.

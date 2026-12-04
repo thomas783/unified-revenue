@@ -1,4 +1,4 @@
-package com.assignment.revenue.ingest.domain
+package com.assignment.revenue.record.domain
 
 import com.assignment.revenue.support.revenueRecord
 import io.kotest.core.spec.style.DescribeSpec

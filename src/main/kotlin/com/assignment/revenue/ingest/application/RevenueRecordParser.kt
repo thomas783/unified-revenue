@@ -2,9 +2,9 @@ package com.assignment.revenue.ingest.application
 
 import com.assignment.revenue.ingest.application.channel.ChannelFieldsParser
 import com.assignment.revenue.ingest.application.channel.ChannelFieldsResult
-import com.assignment.revenue.ingest.domain.RecordStatus
-import com.assignment.revenue.ingest.domain.RevenueRecord
-import com.assignment.revenue.ingest.domain.RevenueType
+import com.assignment.revenue.record.domain.RecordStatus
+import com.assignment.revenue.record.domain.RevenueRecord
+import com.assignment.revenue.record.domain.RevenueType
 import org.springframework.stereotype.Component
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.node.ObjectNode

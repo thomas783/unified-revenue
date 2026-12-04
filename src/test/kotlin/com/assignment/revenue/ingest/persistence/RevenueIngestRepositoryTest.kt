@@ -1,7 +1,7 @@
 package com.assignment.revenue.ingest.persistence
 
-import com.assignment.revenue.ingest.domain.RecordKey
-import com.assignment.revenue.ingest.domain.RecordStatus
+import com.assignment.revenue.record.domain.RecordKey
+import com.assignment.revenue.record.domain.RecordStatus
 import com.assignment.revenue.support.TestcontainersConfiguration
 import com.assignment.revenue.support.revenueRecord
 import io.kotest.core.extensions.ApplyExtension

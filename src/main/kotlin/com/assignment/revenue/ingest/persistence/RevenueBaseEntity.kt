@@ -1,7 +1,7 @@
 package com.assignment.revenue.ingest.persistence
 
 import com.assignment.revenue.deposit.domain.DepositStatus
-import com.assignment.revenue.ingest.domain.RevenueType
+import com.assignment.revenue.record.domain.RevenueType
 import jakarta.persistence.Column
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated

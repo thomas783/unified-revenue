@@ -3,10 +3,10 @@ package com.assignment.revenue.ingest.application
 import com.assignment.revenue.ingest.application.channel.card.CardFieldsParser
 import com.assignment.revenue.ingest.application.channel.deliveryapp.DeliveryAppFieldsParser
 import com.assignment.revenue.ingest.application.channel.onlineshopping.OnlineShoppingFieldsParser
-import com.assignment.revenue.ingest.domain.ChannelDetail
-import com.assignment.revenue.ingest.domain.RecordKey
-import com.assignment.revenue.ingest.domain.RecordStatus
-import com.assignment.revenue.ingest.domain.RevenueType
+import com.assignment.revenue.record.domain.ChannelDetail
+import com.assignment.revenue.record.domain.RecordKey
+import com.assignment.revenue.record.domain.RecordStatus
+import com.assignment.revenue.record.domain.RevenueType
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.DescribeSpec

@@ -1,9 +1,9 @@
 package com.assignment.revenue.notification.domain
 
-import com.assignment.revenue.ingest.domain.ChannelDetail
-import com.assignment.revenue.ingest.domain.RecordStatus
-import com.assignment.revenue.ingest.domain.RevenueRecord
-import com.assignment.revenue.ingest.domain.RevenueType
+import com.assignment.revenue.record.domain.ChannelDetail
+import com.assignment.revenue.record.domain.RecordStatus
+import com.assignment.revenue.record.domain.RevenueRecord
+import com.assignment.revenue.record.domain.RevenueType
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldNotContainDuplicates

@@ -2,8 +2,8 @@ package com.assignment.revenue.ingest.application.channel.onlineshopping
 
 import com.assignment.revenue.ingest.application.channel.ChannelFieldsParser
 import com.assignment.revenue.ingest.application.channel.ChannelFieldsResult
-import com.assignment.revenue.ingest.domain.ChannelDetail
-import com.assignment.revenue.ingest.domain.RevenueType
+import com.assignment.revenue.record.domain.ChannelDetail
+import com.assignment.revenue.record.domain.RevenueType
 import org.springframework.stereotype.Component
 import tools.jackson.databind.JsonNode
 

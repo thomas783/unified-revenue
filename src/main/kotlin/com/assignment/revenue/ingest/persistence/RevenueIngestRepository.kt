@@ -1,7 +1,7 @@
 package com.assignment.revenue.ingest.persistence
 
-import com.assignment.revenue.ingest.domain.RecordKey
-import com.assignment.revenue.ingest.domain.RevenueRecord
+import com.assignment.revenue.record.domain.RecordKey
+import com.assignment.revenue.record.domain.RevenueRecord
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Repository
 import tools.jackson.databind.json.JsonMapper

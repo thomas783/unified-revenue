@@ -1,8 +1,8 @@
 package com.assignment.revenue.notification.application
 
 import com.assignment.revenue.business.BusinessRepository
-import com.assignment.revenue.ingest.domain.RevenueRecord
 import com.assignment.revenue.notification.domain.FirstSaleNotificationPayload
+import com.assignment.revenue.record.domain.RevenueRecord
 import org.springframework.stereotype.Component
 
 @Component
