@@ -66,7 +66,7 @@ class RevenueRecordParserTest : DescribeSpec({
             record.transactedAt shouldBe OffsetDateTime.parse("2026-11-27T09:14:05+09:00")
             record.businessDate shouldBe LocalDate.parse("2026-11-27")
             record.payload.has("card_number").shouldBeFalse()
-            record.payload.get("authorization_number").stringValue() shouldBe "30012345"
+            record.payload["authorization_number"].stringValue() shouldBe "30012345"
         }
 
         it("샘플 14건은 모두 검증을 통과하고 revenue_type에 맞는 채널 상세를 만든다") {
@@ -78,7 +78,7 @@ class RevenueRecordParserTest : DescribeSpec({
             all.forEachIndexed { index, node ->
                 withClue("index $index") {
                     val record = parser.parse(index, node).shouldBeInstanceOf<ParseResult.Valid>().record
-                    record.revenueType.name shouldBe node.get("revenue_type").stringValue()
+                    record.revenueType.name shouldBe node["revenue_type"].stringValue()
                 }
             }
         }
@@ -110,7 +110,7 @@ class RevenueRecordParserTest : DescribeSpec({
 
             val record = parser.parse(0, node).shouldBeInstanceOf<ParseResult.Valid>().record
             record.detail shouldBe ChannelDetail.Card
-            record.payload.get("product_type").intValue() shouldBe 1
+            record.payload["product_type"].intValue() shouldBe 1
         }
 
         it("카드가 아닌 레코드에 섞여 온 card_number도 원문에서 뺀다") {

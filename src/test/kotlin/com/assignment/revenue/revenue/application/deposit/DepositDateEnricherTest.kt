@@ -1,6 +1,7 @@
 package com.assignment.revenue.revenue.application.deposit
 
 import com.assignment.revenue.support.TestcontainersConfiguration
+import com.assignment.revenue.support.runConcurrently
 import io.kotest.core.extensions.ApplyExtension
 import io.kotest.core.spec.style.BehaviorSpec
 import io.kotest.extensions.spring.SpringExtension
@@ -8,9 +9,7 @@ import io.kotest.matchers.shouldBe
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
-import java.util.concurrent.Callable
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
+import org.springframework.jdbc.core.queryForObject
 
 // 묶음을 작게 두어, 여러 스레드가 행을 나눠 가져가는 상황을 만든다.
 @SpringBootTest(properties = ["deposit.enrichment.batch-size=50"])
@@ -27,14 +26,13 @@ class DepositDateEnricherTest(
 
     fun insert(sourceTxnId: String, businessDate: String, status: String = "APPROVED"): Long =
         checkNotNull(
-            jdbcTemplate.queryForObject(
+            jdbcTemplate.queryForObject<Long>(
                 """
                 INSERT INTO revenue (business_id, revenue_type, source, source_txn_id, status, amount,
                                      transacted_at, business_date, raw_payload, received_at)
                 VALUES (1001, 'CARD', 'SHINHAN', ?, ?, 15000, ?::timestamptz, ?::date, '{}'::jsonb, clock_timestamp())
                 RETURNING id
                 """.trimIndent(),
-                Long::class.java,
                 sourceTxnId,
                 status,
                 "${businessDate}T10:00:00+09:00",
@@ -81,31 +79,10 @@ class DepositDateEnricherTest(
         `when`("여러 스레드가 동시에 보강하면") {
             reset()
             repeat(300) { insert("C$it", "2026-11-27") }
-            val threads = 4
-            val start = CountDownLatch(1)
-            val executor = Executors.newFixedThreadPool(threads)
-            var processed = 0
-            try {
-                val futures = (1..threads).map {
-                    executor.submit(
-                        Callable {
-                            start.await()
-                            var processed = 0
-                            var rounds = 0
-                            while (rounds++ < 100) {
-                                val count = depositDateEnricher.enrichBatch()
-                                if (count == 0) break
-                                processed += count
-                            }
-                            processed
-                        },
-                    )
-                }
-                start.countDown()
-                processed = futures.sumOf { it.get() }
-            } finally {
-                executor.shutdown()
-            }
+            // 스레드마다 처리할 행이 없을 때까지(최대 100묶음) 묶음을 돌리고, 처리한 행 수를 더한다.
+            val processed = runConcurrently(threads = 4) {
+                generateSequence { depositDateEnricher.enrichBatch().takeIf { it > 0 } }.take(100).sum()
+            }.sum()
             val summary = jdbcTemplate.queryForMap(
                 "SELECT count(*) FILTER (WHERE deposit_status = 'DONE') AS done, max(deposit_attempts) AS max_attempts FROM revenue",
             )

@@ -13,6 +13,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.queryForList
 
 @SpringBootTest
 @Import(TestcontainersConfiguration::class)
@@ -72,9 +73,8 @@ class SchemaTest(
         }
 
         `when`("연말과 연초 경계의 공휴일을 조회하면") {
-            val dates = jdbcTemplate.queryForList(
+            val dates = jdbcTemplate.queryForList<String>(
                 "SELECT holiday_date::text FROM holiday WHERE holiday_date BETWEEN '2026-12-20' AND '2027-01-10' ORDER BY 1",
-                String::class.java,
             )
 
             then("2026-12-25와 2027-01-01이 들어 있다") {
@@ -117,7 +117,7 @@ class SchemaTest(
             clearTransactionalTables()
             insertRevenue("SHINHAN", "50001")
             insertRevenue("BAEMIN", "B2KX9900123")
-            val ids = jdbcTemplate.queryForList("SELECT id FROM revenue ORDER BY id", Long::class.java).filterNotNull()
+            val ids = jdbcTemplate.queryForList<Long>("SELECT id FROM revenue ORDER BY id").filterNotNull()
             val results = listOf(insertNotification(ids[0]), insertNotification(ids[1]))
 
             then("사업장·영업일마다 한 행만 생긴다") {

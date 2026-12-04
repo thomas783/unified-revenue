@@ -16,6 +16,7 @@ import io.kotest.matchers.shouldBe
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.queryForList
 import org.springframework.transaction.IllegalTransactionStateException
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -73,7 +74,7 @@ class FirstSaleNotificationInsertRepositoryTest(
             then("같은 키의 취소가 있는 승인과, 이미 행이 있는 사업장·영업일은 건너뛴다") {
                 firstInsert.size shouldBe 1
                 secondInsert shouldBe emptyList()
-                jdbcTemplate.queryForList("SELECT revenue_id FROM first_sale_notification", Long::class.java) shouldContainExactly
+                jdbcTemplate.queryForList<Long>("SELECT revenue_id FROM first_sale_notification") shouldContainExactly
                     listOf(ids.getValue(key("N1")))
             }
         }
@@ -100,7 +101,7 @@ class FirstSaleNotificationInsertRepositoryTest(
 
             then("취소가 있는 승인을 거른 뒤 남은 후보 가운데 순번이 가장 작은 승인 하나만 넣는다") {
                 inserted.size shouldBe 1
-                jdbcTemplate.queryForList("SELECT revenue_id FROM first_sale_notification", Long::class.java) shouldContainExactly
+                jdbcTemplate.queryForList<Long>("SELECT revenue_id FROM first_sale_notification") shouldContainExactly
                     listOf(ids.getValue(key("M2")))
             }
         }

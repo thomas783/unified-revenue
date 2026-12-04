@@ -6,6 +6,7 @@ import com.assignment.revenue.support.RecordingNotificationOutput
 import com.assignment.revenue.support.RecordingNotificationOutputConfiguration
 import com.assignment.revenue.support.TestcontainersConfiguration
 import com.assignment.revenue.support.revenueRecord
+import com.assignment.revenue.support.runConcurrently
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.extensions.ApplyExtension
 import io.kotest.core.spec.style.BehaviorSpec
@@ -18,11 +19,10 @@ import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.queryForList
+import org.springframework.jdbc.core.queryForObject
 import java.time.LocalDate
 import java.time.OffsetDateTime
-import java.util.concurrent.Callable
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.seconds
 
 // 테스트에서는 주기 작업이 꺼져 있으므로(src/test/resources/config/application.yaml), 커밋 직후 출력과 주기 조회를 따로 시험한다.
@@ -45,23 +45,21 @@ class FirstSaleNotificationDispatcherTest(
         recordingNotificationOutput.clear()
     }
 
-    fun printedAt(businessId: Long): OffsetDateTime? = jdbcTemplate.queryForList(
+    fun printedAt(businessId: Long): OffsetDateTime? = jdbcTemplate.queryForList<OffsetDateTime>(
         "SELECT printed_at FROM first_sale_notification WHERE business_id = ?",
-        OffsetDateTime::class.java,
         businessId,
     ).firstOrNull()
 
     // 이벤트 없이 출력 대기 행만 만든다. 커밋 직후 프로세스가 멈춰 리스너가 실행되지 못한 상황과 같다.
     fun insertPendingWithoutEvent(businessId: Long): Long {
         val revenueId = checkNotNull(
-            jdbcTemplate.queryForObject(
+            jdbcTemplate.queryForObject<Long>(
                 """
                 INSERT INTO revenue (business_id, revenue_type, source, source_txn_id, status, amount,
                                      transacted_at, business_date, raw_payload, received_at)
                 VALUES (?, 'CARD', 'SHINHAN', ?, 'APPROVED', 15000, ?::timestamptz, ?::date, '{}'::jsonb, clock_timestamp())
                 RETURNING id
                 """.trimIndent(),
-                Long::class.java,
                 businessId,
                 "P$businessId",
                 "${today}T09:14:05+09:00",
@@ -69,13 +67,12 @@ class FirstSaleNotificationDispatcherTest(
             ),
         )
         return checkNotNull(
-            jdbcTemplate.queryForObject(
+            jdbcTemplate.queryForObject<Long>(
                 """
                 INSERT INTO first_sale_notification (business_id, business_date, revenue_id, payload)
                 VALUES (?, ?::date, ?, ?::jsonb)
                 RETURNING id
                 """.trimIndent(),
-                Long::class.java,
                 businessId,
                 today,
                 revenueId,
@@ -127,18 +124,7 @@ class FirstSaleNotificationDispatcherTest(
         `when`("여러 스레드가 같은 행을 동시에 출력하려 하면") {
             reset()
             val id = insertPendingWithoutEvent(1003)
-            val threads = 8
-            val start = CountDownLatch(1)
-            val executor = Executors.newFixedThreadPool(threads)
-            val results = try {
-                val futures = (1..threads).map {
-                    executor.submit(Callable { start.await(); firstSaleNotificationPrinter.printIfPending(id) })
-                }
-                start.countDown()
-                futures.map { it.get() }
-            } finally {
-                executor.shutdown()
-            }
+            val results = runConcurrently(threads = 8) { firstSaleNotificationPrinter.printIfPending(id) }
 
             then("행을 잠근 하나만 출력한다") {
                 results.count { it } shouldBe 1
