@@ -82,7 +82,7 @@ class DepositDateEnricher(
             meterRegistry.counter("deposit.dates.calculated", "table", table.tableName, "result", "waiting_calendar")
                 .increment(count.toDouble())
             // 다음 연도 공휴일을 연말 전에 넣어야 한다는 신호다(docs/ERD.md 3.5절).
-            log.warn("Holiday calendar for {} is not loaded; {} rows in {} wait for it", year, count, table.tableName)
+            log.warn("Holiday calendar not loaded: year={}, table={}, waitingRows={}", year, table.tableName, count)
         }
     }
 

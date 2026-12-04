@@ -64,7 +64,7 @@ Gradle, PostgreSQL, Prometheus, k6는 따로 설치하지 않아도 됩니다.
 - Spring Boot의 Docker Compose 지원이 `compose.yaml`의 PostgreSQL과 Prometheus 컨테이너를 띄우고, DB 접속 정보를 애플리케이션에 자동으로 연결합니다.
 - 애플리케이션이 시작할 때 Flyway가 `src/main/resources/db/migration`의 마이그레이션(스키마와 공휴일)을 적용하고, Hibernate가 엔티티와 스키마가 맞는지 검증합니다(`ddl-auto=validate`).
 - `bootRun`은 `local` 프로파일로 실행됩니다. 이 프로파일에서는 `src/main/resources/db/seed`의 과제 샘플 사업장(상호명 세 건)도 함께 넣습니다. 운영에는 사업장 테이블이 이미 채워져 있다고 가정하므로, 샘플 데이터는 운영 마이그레이션 위치에 두지 않았습니다([docs/ERD](./docs/ERD.md) E-6).
-- 주기 작업은 로그로 확인합니다. 입금예정일 보강 스케줄러는 행을 처리한 주기마다 `Enriched deposit dates for N rows in revenue` 로그를 남깁니다. 알림 디스패처의 주기 조회는 커밋 직후 출력이 놓친 행을 출력했을 때만 로그를 남기고, 평소에는 커밋 직후 출력이 바로 콘솔에 알림을 씁니다.
+- 주기 작업은 로그로 확인합니다. 입금예정일 보강 스케줄러는 행을 처리한 주기마다 `Enriched deposit dates: table=revenue, rows=N` 로그를 남깁니다. 알림 디스패처의 주기 조회는 커밋 직후 출력이 놓친 행을 출력했을 때만 로그를 남기고, 평소에는 커밋 직후 출력이 바로 콘솔에 알림을 씁니다.
 - 과제 샘플은 영업일이 2026-11-26과 11-27이라, 그대로 보내면 매출만 저장되고 첫 매출 알림은 나오지 않습니다([docs/PRACTITIONER_QUESTIONS](./docs/PRACTITIONER_QUESTIONS.md) H-14). 알림을 보려면 `business_date`와 `transacted_at`을 오늘 날짜로 바꿔 보냅니다.
 - 시간대는 모두 KST입니다. 애플리케이션은 시작할 때 JVM 기본 시간대를 `Asia/Seoul`로 바꾸고, PostgreSQL 컨테이너도 `timezone=Asia/Seoul`로 뜹니다([docs/DESIGN_DECISIONS](./docs/DESIGN_DECISIONS.md) D-09).
 - DB에 직접 접속하려면 `docker compose exec postgres psql -U revenue -d revenue`를 실행합니다. PostgreSQL의 호스트 포트는 실행할 때마다 임의로 정해집니다.

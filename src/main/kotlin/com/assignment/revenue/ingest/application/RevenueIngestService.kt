@@ -50,7 +50,7 @@ class RevenueIngestService(
                 lastFailure = e
                 // 키 순서를 지키면 적재끼리는 데드락이 나지 않아야 하므로, 이 값이 늘면 잠금 순서를 다시 본다.
                 meterRegistry.counter("revenue.ingest.retries").increment()
-                log.warn("Ingest transaction hit a lock conflict, attempt {}/{}", attempt + 1, MAX_ATTEMPTS)
+                log.warn("Ingest transaction hit a lock conflict: attempt={}, maxAttempts={}", attempt + 1, MAX_ATTEMPTS)
             }
         }
         throw IngestRetryExhaustedException(checkNotNull(lastFailure))
