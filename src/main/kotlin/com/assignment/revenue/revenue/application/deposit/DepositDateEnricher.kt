@@ -4,8 +4,8 @@ import com.assignment.revenue.calendar.domain.BusinessDayCalendar
 import com.assignment.revenue.calendar.persistence.HolidayRepository
 import com.assignment.revenue.common.MetricNames
 import com.assignment.revenue.common.MetricTags
+import com.assignment.revenue.revenue.persistence.DepositTargetEntity
 import com.assignment.revenue.revenue.persistence.DepositTargetRepository
-import com.assignment.revenue.revenue.persistence.RevenueEntity
 import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.data.domain.Limit
 import org.springframework.stereotype.Component
@@ -42,7 +42,7 @@ class DepositDateEnricher(
     }
 
     /** 계산한 행을 상태(승인, 취소)별로 센다. */
-    private fun record(targets: List<RevenueEntity>) {
+    private fun record(targets: List<DepositTargetEntity>) {
         targets.groupingBy { it.status }.eachCount().forEach { (status, count) ->
             meterRegistry.counter(MetricNames.DEPOSIT_DATES_CALCULATED, MetricTags.STATUS, status.name).increment(count.toDouble())
         }

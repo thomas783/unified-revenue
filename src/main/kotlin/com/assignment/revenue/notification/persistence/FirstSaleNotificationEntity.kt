@@ -34,7 +34,7 @@ class FirstSaleNotificationEntity {
     lateinit var businessDate: LocalDate
         protected set
 
-    /** 알림을 일으킨 매출(승인). 지연과 지표를 계산할 때만 읽으므로 필요할 때 가져온다. */
+    /** 알림을 일으킨 매출(승인). 출력할 때 지연과 지표에 쓸 값만 JPQL로 골라 읽으므로(FirstSaleNotificationRepository.findPrinted) 엔티티로는 가져오지 않는다. */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "revenue_id", nullable = false)
     lateinit var revenue: RevenueEntity

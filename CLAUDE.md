@@ -42,7 +42,8 @@ JDK 21을 씁니다. Gradle 툴체인이 21로 고정되어 있고, Docker가 �
 
 엔티티 규칙은 다음과 같습니다.
 
-- 승인 행과 취소 행은 모두 `revenue`에 있고 엔티티 `RevenueEntity` 하나로 매핑합니다. 이 행은 적재 SQL이 넣으므로 애플리케이션은 이 엔티티를 만들지 않습니다. 적재 뒤 바뀌지 않는 컬럼은 `updatable = false`로 둡니다. 그래야 UPDATE가 바뀌는 컬럼만 담은 같은 문장이 되어 JDBC 배치로 묶이고, jsonb 원문을 다시 보내지 않습니다.
+- 승인 행과 취소 행은 모두 `revenue`에 있습니다. 행 전체는 읽기만 하는 엔티티 `RevenueEntity`로 매핑하고, 입금예정일 보강은 계산에 필요한 컬럼과 보강 컬럼만 담은 `DepositTargetEntity`로 합니다. 보강이 행 전체를 잠가 읽으면 묶음마다 jsonb 원문까지 가져오기 때문입니다([LOAD_TEST](docs/LOAD_TEST.md) 9절). 이 행은 적재 SQL이 넣으므로 애플리케이션은 두 엔티티를 만들지 않습니다. 적재 뒤 바뀌지 않는 컬럼은 `updatable = false`로 둡니다. 그래야 UPDATE가 바뀌는 컬럼만 담은 같은 문장이 되어 JDBC 배치로 묶이고, jsonb 원문을 다시 보내지 않습니다.
+- 다른 엔티티에 딸린 행에서 값 몇 개만 읽을 때는 연관 엔티티를 불러오지 않고 JPQL 프로젝션으로 읽습니다(예: 알림 출력의 `FirstSaleNotificationRepository.findPrinted`).
 - 상태 변경은 엔티티 메서드로 하고, 메서드는 평범한 값(날짜, 시각)을 받습니다. 다른 기능의 계산 결과 타입을 엔티티가 알면 의존 방향이 거꾸로 됩니다.
 - 잠금 쿼리는 `PESSIMISTIC_WRITE`와 잠금 대기시간 `-2`(PostgreSQL에서 `FOR NO KEY UPDATE … SKIP LOCKED`)로 씁니다. 상태 조건은 바인드 파라미터가 아니라 JPQL 리터럴로 씁니다. 파라미터로 넘기면 일반 계획이 부분 인덱스(`WHERE deposit_status = 'PENDING'`)를 쓰지 못하기 때문입니다.
 - 테이블의 기본키 컬럼 이름은 `id`, 다른 테이블을 가리키는 컬럼은 `<테이블>_id`로 씁니다.

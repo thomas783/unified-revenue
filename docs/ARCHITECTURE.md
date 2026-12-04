@@ -18,7 +18,7 @@ com.assignment.revenue
 │   │   │   └── dto/      처리 결과(IngestResult, ParseResult, RecordOutcome, ChannelFieldsResult, StoredApproval)
 │   │   └── deposit/      주기 작업(DepositDateScheduler), 묶음 처리(DepositDateEnricher), 설정
 │   ├── domain/           RevenueRecord, RecordKey, RevenueRowKey, RecordStatus, RevenueType, ChannelDetail, DepositStatus
-│   └── persistence/      revenue 매핑(RevenueEntity, 승인 행과 취소 행을 status로 구분), 적재 SQL(RevenueIngestRepository),
+│   └── persistence/      revenue 매핑(RevenueEntity, 승인 행과 취소 행을 status로 구분. 보강 컬럼은 DepositTargetEntity), 적재 SQL(RevenueIngestRepository),
 │                         보강 대상을 잠그는 리포지토리(DepositTargetRepository)
 ├── notification/         첫 매출 알림
 │   ├── application/      알림 대기 행 생성(FirstSaleNotificationEnqueuer), 커밋 이벤트(FirstSaleNotificationsEnqueuedEvent),

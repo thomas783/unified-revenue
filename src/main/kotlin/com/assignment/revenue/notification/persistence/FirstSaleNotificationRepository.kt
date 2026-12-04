@@ -1,5 +1,6 @@
 package com.assignment.revenue.notification.persistence
 
+import com.assignment.revenue.notification.persistence.dto.PrintedNotification
 import jakarta.persistence.LockModeType
 import jakarta.persistence.QueryHint
 import org.springframework.data.domain.Limit
@@ -9,7 +10,6 @@ import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.jpa.repository.QueryHints
 import java.time.LocalDate
-import java.time.OffsetDateTime
 
 interface FirstSaleNotificationRepository : JpaRepository<FirstSaleNotificationEntity, Long> {
 
@@ -38,6 +38,10 @@ interface FirstSaleNotificationRepository : JpaRepository<FirstSaleNotificationE
     @Query("update FirstSaleNotificationEntity n set n.printedAt = function('clock_timestamp') where n.id = :id")
     fun markPrinted(id: Long): Int
 
-    @Query("select n.printedAt from FirstSaleNotificationEntity n where n.id = :id")
-    fun findPrintedAt(id: Long): OffsetDateTime
+    /** 출력 시각과, 지연·지표를 계산할 매출 값만 읽는다. 매출 행 전체(jsonb 원문 포함)를 엔티티로 가져오지 않으려는 것이다(docs/LOAD_TEST.md 9절). */
+    @Query(
+        "select new com.assignment.revenue.notification.persistence.dto.PrintedNotification(n.printedAt, r.createdAt, r.receivedAt, r.revenueType) " +
+            "from FirstSaleNotificationEntity n join n.revenue r where n.id = :id",
+    )
+    fun findPrinted(id: Long): PrintedNotification
 }

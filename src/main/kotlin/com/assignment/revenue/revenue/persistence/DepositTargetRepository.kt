@@ -15,13 +15,13 @@ import org.springframework.data.jpa.repository.QueryHints
  * afterId보다 큰 id부터 고른다. 처리한 행의 부분 인덱스 항목은 VACUUM 전까지 인덱스 앞쪽에 남으므로, 스케줄러가 한 주기 안에서
  * 앞 묶음의 마지막 id를 넘겨 이어 읽어야 묶음마다 그 항목들을 처음부터 다시 지나가지 않는다.
  */
-interface DepositTargetRepository : JpaRepository<RevenueEntity, Long> {
+interface DepositTargetRepository : JpaRepository<DepositTargetEntity, Long> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @QueryHints(QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
     @Query(
-        "select r from RevenueEntity r " +
-            "where r.depositStatus = com.assignment.revenue.revenue.domain.DepositStatus.PENDING and r.id > :afterId order by r.id",
+        "select t from DepositTargetEntity t " +
+            "where t.depositStatus = com.assignment.revenue.revenue.domain.DepositStatus.PENDING and t.id > :afterId order by t.id",
     )
-    fun findPendingForUpdate(afterId: Long, limit: Limit): List<RevenueEntity>
+    fun findPendingForUpdate(afterId: Long, limit: Limit): List<DepositTargetEntity>
 }
