@@ -1,4 +1,4 @@
-package com.assignment.revenue.revenue.domain
+package com.assignment.revenue.calendar.domain
 
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.shouldBe

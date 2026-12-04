@@ -1,4 +1,4 @@
-package com.assignment.revenue.revenue.domain
+package com.assignment.revenue.calendar.domain
 
 import java.time.DayOfWeek
 import java.time.LocalDate
