@@ -4,6 +4,10 @@ spring:
   jackson:
     # API 응답과 알림 대기 행 payload의 JSON 키를 요청 형식(§2)과 같은 snake_case로 맞춘다.
     property-naming-strategy: SNAKE_CASE
+    deserialization:
+      # 소수를 double로 읽으면 자릿수가 잘리고 표기가 바뀌어(0.12345678901234567890 → 0.12345678901234568) 원문과 다르게
+      # 저장되므로 BigDecimal로 읽는다. 정수는 지금처럼 정수 노드로 읽는다.
+      use-big-decimal-for-floats: true
   datasource:
     hikari:
       # DB 연결 예산(docs/DESIGN_DECISIONS.md D-02). 적재 트랜잭션이 최대 8개(revenue.ingest.max-concurrent-writes)를 쓰고, 남은 2개를

@@ -11,6 +11,7 @@ import org.springframework.context.ApplicationEventPublisher
 import org.springframework.resilience.annotation.ConcurrencyLimit
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
+import tools.jackson.databind.JsonNode
 import java.time.OffsetDateTime
 
 /**
@@ -58,7 +59,7 @@ class RevenueIngestWriter(
         val repeated = groups.flatMap { group ->
             val first = group.first()
             group.drop(1).map { record ->
-                if (record.payload == first.payload) {
+                if (record.payload.equals(SAME_AS_JSONB, first.payload)) {
                     record.outcome(IngestResult.DUPLICATE, "같은 요청에 같은 레코드가 이미 있습니다.")
                 } else {
                     record.outcome(IngestResult.CONFLICT, "같은 요청에 같은 키로 내용이 다른 레코드가 이미 있습니다.")
@@ -87,5 +88,18 @@ class RevenueIngestWriter(
 
     companion object {
         private val log = LoggerFactory.getLogger(RevenueIngestWriter::class.java)
+
+        /**
+         * 저장된 행과 비교하는 jsonb `=`와 같은 기준으로 같은 요청 안의 원문을 비교한다. jsonb는 숫자를 값으로 비교해 1, 1.0, 1.10을 같다고 보는데,
+         * JsonNode의 기본 equals는 숫자 노드의 종류와 자릿수까지 본다. 기준이 다르면 같은 레코드가 같은 요청 안에서는 CONFLICT,
+         * 다음 요청에서는 DUPLICATE가 되므로, 숫자만 값으로 비교하고 나머지는 기본 equals를 따른다.
+         */
+        private val SAME_AS_JSONB = Comparator<JsonNode> { a, b ->
+            when {
+                a.isNumber && b.isNumber -> a.decimalValue().compareTo(b.decimalValue())
+                a == b -> 0
+                else -> 1
+            }
+        }
     }
 }

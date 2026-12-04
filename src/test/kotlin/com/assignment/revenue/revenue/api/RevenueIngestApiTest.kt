@@ -352,6 +352,36 @@ class RevenueIngestApiTest(
             }
         }
 
+        // 채널 필드 밖의 필드도 원문으로 저장하므로, 소수 필드를 덧붙여 원문 보존과 중복 판정을 본다.
+        fun recordWithDecimal(sourceTxnId: String, field: String, value: String) = """
+            {"business_id": 1001, "revenue_type": "CARD", "source": "SHINHAN", "source_txn_id": "$sourceTxnId",
+             "status": "APPROVED", "amount": 10000, "transacted_at": "2026-11-27T10:00:00+09:00",
+             "business_date": "2026-11-27", "$field": $value}
+        """.trimIndent()
+
+        `when`("소수가 든 레코드를 보내면") {
+            clearTransactionalTables()
+            post(array(recordWithDecimal("80021", "fee_rate", "0.12345678901234567890"), recordWithDecimal("80022", "discount", "1.10")))
+
+            then("자릿수를 잃거나 표기를 바꾸지 않고 원문 그대로 저장한다") {
+                jdbcTemplate.queryForObject<String>("SELECT raw_payload ->> 'fee_rate' FROM revenue WHERE source_txn_id = '80021'") shouldBe
+                    "0.12345678901234567890"
+                jdbcTemplate.queryForObject<String>("SELECT raw_payload ->> 'discount' FROM revenue WHERE source_txn_id = '80022'") shouldBe
+                    "1.10"
+            }
+        }
+
+        `when`("같은 레코드를 숫자 표기만 바꿔(1, 1.0, 1.00) 같은 요청과 다음 요청에 다시 보내면") {
+            clearTransactionalTables()
+            val first = post(array(recordWithDecimal("80023", "discount", "1"), recordWithDecimal("80023", "discount", "1.0")))
+            val next = post(array(recordWithDecimal("80023", "discount", "1.00")))
+
+            then("저장된 행과 비교할 때처럼 숫자를 값으로 비교해, 같은 요청 안에서도 다음 요청에서도 중복으로 응답한다") {
+                results(first) shouldContainExactly listOf("CREATED", "DUPLICATE")
+                results(next) shouldContainExactly listOf("DUPLICATE")
+            }
+        }
+
         `when`("같은 요청에 승인과 같은 키의 취소가 함께 오면") {
             clearTransactionalTables()
             val response = post(array(record(2006, "SHINHAN", "80002"), record(2006, "SHINHAN", "80002", status = "CANCELED")))
