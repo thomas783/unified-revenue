@@ -31,7 +31,7 @@ class OnlineShoppingFieldsParser : ChannelFieldsParser {
         const val SOURCE = "source"
         const val PRODUCT_TYPE = "product_type"
 
-        // 네이버 스마트스토어는 배송비를 product_type이 DELIVERY인 별도 라인으로 보낸다(과제 정의서 §2.5 샘플, docs/SAMPLE_DATA.md).
+        // 네이버 스마트스토어는 배송비를 product_type이 DELIVERY인 별도 라인으로 보낸다(과제 정의서 §2.5 샘플).
         const val NAVER_SMARTSTORE = "NAVER_SMARTSTORE"
         const val SHIPPING_PRODUCT_TYPE = "DELIVERY"
     }

@@ -10,10 +10,7 @@
 
 | 문서 | 내용 |
 |---|---|
-| [ASSIGNMENT.md](ASSIGNMENT.md) | 과제 정의서의 요구사항을 절 순서대로 옮기고, 문서 자체의 특이점(Q-01~Q-12)을 모은 정리 |
-| [SAMPLE_DATA.md](SAMPLE_DATA.md) | 샘플 14건을 코드로 다시 계산한 분석과, 결정에 따른 기대값 |
 | [SPEC_DECISIONS.md](SPEC_DECISIONS.md) | 스펙의 모호한 지점(S-01~S-21)마다 근거, 선택지, 결정 |
-| [PRACTITIONER_QUESTIONS.md](PRACTITIONER_QUESTIONS.md) | 현업에게 확인한 질문(H-01~H-27), 답이 없을 때의 가정, 사용자가 정한 항목 |
 | [DOMAIN_NOTES.md](DOMAIN_NOTES.md) | 카드·배달앱·네이버 스마트스토어 필드의 도메인 배경 |
 
 ### 설계와 구현
@@ -28,18 +25,17 @@
 | [ERD.md](ERD.md) | 테이블 설계(E-1~E-11), 적재 순서 규칙, 규모 추정 |
 | [LOAD_TEST.md](LOAD_TEST.md) | 부하 테스트 조건과 결과, 다시 재는 방법 |
 
-### 제출과 AI 활용
+### AI 활용
 
 | 문서 | 내용 |
 |---|---|
-| [SUBMISSION.md](SUBMISSION.md) | 과제 정의서 §6의 제출 요건, 커밋 방침, AI 도구 목록 |
 | [AI_REVIEW_LOG.md](AI_REVIEW_LOG.md) | AI가 낸 결과를 고치거나 버린 기록(R-001~) |
 
 ## 권장 읽기 순서
 
-- **처음 보는 분**: ASSIGNMENT → ARCHITECTURE → SPEC_DECISIONS → DESIGN_DECISIONS → ERD 순서로 읽으면, 무엇을 요구받았고 무엇을 어떻게 만들었는지가 잡힙니다.
+- **처음 보는 분**: ARCHITECTURE → SPEC_DECISIONS → DESIGN_DECISIONS → ERD 순서로 읽으면, 무엇을 요구받았고 무엇을 어떻게 만들었는지가 잡힙니다.
 - **코드를 고치는 분**: 루트 `CLAUDE.md`의 개발 가이드와 ARCHITECTURE를 먼저 읽고, ERD 5절(적재 순서 규칙)을 확인하세요. 한 번만 일어나야 하는 처리와 잠금 순서가 여기서 정해집니다.
 - **API를 쓰거나 운영하는 분**: API와 MONITORING에 요청·응답 계약과 지표가 있습니다.
 - **성능을 보는 분**: LOAD_TEST에 단일 인스턴스의 처리량, 알림 지연, 측정 방법이 있습니다.
 
-항목 ID(S-NN, D-NN, E-N, H-NN, R-NNN)는 문서끼리, 그리고 코드 주석에서 서로 참조하므로 한 번 붙인 번호는 바꾸지 않습니다.
+항목 ID(S-NN, D-NN, E-N, R-NNN)는 문서끼리, 그리고 코드 주석에서 서로 참조하므로 한 번 붙인 번호는 바꾸지 않습니다.

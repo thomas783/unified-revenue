@@ -1,6 +1,6 @@
 # 통합 매출 적재 및 당일 첫 매출 알림
 
-카드(신한·KB국민·현대·BC), 배달앱(배달의민족·쿠팡이츠·요기요), 네이버 스마트스토어 매출을 하나의 표준 포맷으로 받아 API로 단일 테이블에 적재하는 과제입니다. 적재한 데이터를 기준으로 사업장·영업일마다 "오늘 첫 매출" 알림을 콘솔에 정확히 1회 출력하고, 매출마다 입금예정일을 계산합니다. 요구사항 전문은 [docs/ASSIGNMENT.md](./docs/ASSIGNMENT.md)에 있습니다.
+카드(신한·KB국민·현대·BC), 배달앱(배달의민족·쿠팡이츠·요기요), 네이버 스마트스토어 매출을 하나의 표준 포맷으로 받아 API로 단일 테이블에 적재하는 과제입니다. 적재한 데이터를 기준으로 사업장·영업일마다 "오늘 첫 매출" 알림을 콘솔에 정확히 1회 출력하고, 매출마다 입금예정일을 계산합니다.
 
 ## 현재 상태 (2026-12-04)
 
@@ -52,7 +52,7 @@ Gradle, PostgreSQL, Prometheus, k6는 따로 설치하지 않아도 됩니다.
 - 2026-12-04에 마이그레이션 네 개를 하나로 합쳤습니다. 그 전에 `bootRun`으로 만든 로컬 DB는 Flyway 검증에 실패하므로, `docker compose down -v`로 볼륨까지 지운 뒤 다시 실행합니다. 이때 로컬 DB의 데이터도 함께 지워집니다.
 - `bootRun`은 `local` 프로파일로 실행됩니다. 이 프로파일에서는 `src/main/resources/db/seed`의 과제 샘플 사업장(상호명 세 건)도 함께 넣습니다. 운영에는 사업장 테이블이 이미 채워져 있다고 가정하므로, 샘플 데이터는 운영 마이그레이션 위치에 두지 않았습니다([docs/ERD](./docs/ERD.md) E-6).
 - 주기 작업은 로그로 확인합니다. 입금예정일 보강 스케줄러는 행을 처리한 주기마다 `Enriched deposit dates: rows=N` 로그를 남깁니다. 알림 디스패처의 주기 조회는 커밋 직후 출력이 놓친 행을 출력했을 때만 로그를 남기고, 평소에는 커밋 직후 출력이 바로 콘솔에 알림을 씁니다.
-- 과제 샘플은 영업일이 2026-11-26과 11-27이라, 그대로 보내면 매출만 저장되고 첫 매출 알림은 나오지 않습니다([docs/PRACTITIONER_QUESTIONS](./docs/PRACTITIONER_QUESTIONS.md) H-14). 알림을 보려면 `business_date`와 `transacted_at`을 오늘 날짜로 바꿔 보냅니다.
+- 과제 샘플은 영업일이 2026-11-26과 11-27이라, 그대로 보내면 매출만 저장되고 첫 매출 알림은 나오지 않습니다([docs/SPEC_DECISIONS](./docs/SPEC_DECISIONS.md) S-02). 알림을 보려면 `business_date`와 `transacted_at`을 오늘 날짜로 바꿔 보냅니다.
 - 시간대는 모두 KST입니다. 애플리케이션은 시작할 때 JVM 기본 시간대를 `Asia/Seoul`로 바꾸고, PostgreSQL 컨테이너도 `timezone=Asia/Seoul`로 뜹니다([docs/DESIGN_DECISIONS](./docs/DESIGN_DECISIONS.md) D-09).
 - DB에 직접 접속하려면 `docker compose exec postgres psql -U revenue -d revenue`를 실행합니다. PostgreSQL의 호스트 포트는 실행할 때마다 임의로 정해집니다.
 - 애플리케이션을 멈추면(`Ctrl+C`) 컨테이너도 멈춥니다(`docker compose stop`). 컨테이너까지 지우려면 `docker compose down`을 실행합니다.
@@ -66,7 +66,7 @@ Gradle, PostgreSQL, Prometheus, k6는 따로 설치하지 않아도 됩니다.
 
 ## 핵심 설계 요약
 
-과제 정의서와 샘플만으로 정할 수 없었던 부분은 현업 담당자에게 질문했습니다. 답변은 "알림 지연은 4장의 '적재 완료부터 콘솔 출력까지 p95 10초 이내'를 기준으로 보고, 그 밖에는 별도 조건이 없으니 필요한 가정을 두고 진행하라"는 것이었습니다([docs/PRACTITIONER_QUESTIONS](./docs/PRACTITIONER_QUESTIONS.md)). 이 답변에 따라 아래처럼 정했습니다. 근거 열의 S-NN은 [docs/SPEC_DECISIONS](./docs/SPEC_DECISIONS.md), D-NN은 [docs/DESIGN_DECISIONS](./docs/DESIGN_DECISIONS.md), E-NN은 [docs/ERD](./docs/ERD.md)의 항목이고, 선택지와 트레이드오프는 각 문서에 있습니다.
+과제 정의서와 샘플만으로 정할 수 없었던 부분은 현업 담당자에게 질문했습니다. 답변은 "알림 지연은 4장의 '적재 완료부터 콘솔 출력까지 p95 10초 이내'를 기준으로 보고, 그 밖에는 별도 조건이 없으니 필요한 가정을 두고 진행하라"는 것이었습니다. 이 답변에 따라 아래처럼 정했습니다. 근거 열의 S-NN은 [docs/SPEC_DECISIONS](./docs/SPEC_DECISIONS.md), D-NN은 [docs/DESIGN_DECISIONS](./docs/DESIGN_DECISIONS.md), E-NN은 [docs/ERD](./docs/ERD.md)의 항목이고, 선택지와 트레이드오프는 각 문서에 있습니다.
 
 | 항목 | 선택 | 이유 | 근거 |
 |---|---|---|---|
@@ -188,14 +188,14 @@ k6를 설치하지 않고 Docker 이미지로 실행합니다. 스크립트는 �
 
 주제별 설명은 `docs/` 아래 위키에 있습니다. 각 문서의 내용과 권장 읽기 순서는 색인 [docs/README.md](./docs/README.md)에 있습니다.
 
-- 과제와 요구사항 해석: [ASSIGNMENT.md](./docs/ASSIGNMENT.md), [SAMPLE_DATA.md](./docs/SAMPLE_DATA.md), [SPEC_DECISIONS.md](./docs/SPEC_DECISIONS.md), [PRACTITIONER_QUESTIONS.md](./docs/PRACTITIONER_QUESTIONS.md), [DOMAIN_NOTES.md](./docs/DOMAIN_NOTES.md)
+- 과제와 요구사항 해석: [SPEC_DECISIONS.md](./docs/SPEC_DECISIONS.md), [DOMAIN_NOTES.md](./docs/DOMAIN_NOTES.md)
 - 설계와 구현: [TECH_STACK.md](./docs/TECH_STACK.md), [ARCHITECTURE.md](./docs/ARCHITECTURE.md), [API.md](./docs/API.md), [MONITORING.md](./docs/MONITORING.md), [DESIGN_DECISIONS.md](./docs/DESIGN_DECISIONS.md), [ERD.md](./docs/ERD.md), [LOAD_TEST.md](./docs/LOAD_TEST.md)
-- 제출과 AI 활용: [SUBMISSION.md](./docs/SUBMISSION.md), [AI_REVIEW_LOG.md](./docs/AI_REVIEW_LOG.md)
+- AI 활용: [AI_REVIEW_LOG.md](./docs/AI_REVIEW_LOG.md)
 
 ## 작업 방식
 
 - 모든 변경은 브랜치에서 원자적인 커밋으로 나누고, PR을 거쳐 `main`에 merge commit으로 반영합니다. PR은 GitHub Actions CI(`./gradlew build`)가 통과해야 머지합니다. 커밋을 하나로 합치거나(squash) 이력을 다시 쓰지 않습니다. 규칙은 [CLAUDE.md](./CLAUDE.md)의 "Git 워크플로와 저장소 위생" 절에 있습니다.
-- AI 도구는 Claude Code를 사용합니다. 단계별 도구와 모델은 [docs/SUBMISSION](./docs/SUBMISSION.md) 4절에 기록합니다.
+- AI 도구는 Claude Code를 사용합니다.
 
 ## AI 결과 검토
 

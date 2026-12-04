@@ -44,8 +44,7 @@ jobs:
 
             ## 프로젝트 기준
             - 리뷰 전에 `CLAUDE.md`를 읽고, 변경과 관련된 `docs/` 문서를 확인합니다. 프로젝트 규칙은 `CLAUDE.md`를 따릅니다.
-            - 스펙의 구현 근거는 `docs/SPEC_DECISIONS.md`·`docs/DESIGN_DECISIONS.md`에서 상태가 "결정"인 항목과,
-              상태가 "가정(H-NN)"인 항목에 대해 `docs/PRACTITIONER_QUESTIONS.md`에 적은 "답이 없을 때의 가정"뿐입니다.
+            - 스펙의 구현 근거는 `docs/SPEC_DECISIONS.md`·`docs/DESIGN_DECISIONS.md`에서 상태가 "결정"인 항목뿐입니다.
               미결정 항목을 근거 없이 정해서 구현했다면 지적합니다.
 
             ## 운영 전제
