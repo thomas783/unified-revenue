@@ -89,17 +89,12 @@ class RevenueEntity {
     var depositDate: LocalDate? = null
         protected set
 
-    @Column(name = "deposit_attempts", nullable = false)
-    var depositAttempts: Int = 0
-        protected set
-
     @Column(name = "deposit_calculated_at")
     var depositCalculatedAt: OffsetDateTime? = null
         protected set
 
     /** 계산한 입금예정일을 기록한다. */
     fun recordDepositDate(depositDate: LocalDate, calculatedAt: OffsetDateTime) {
-        depositAttempts += 1
         depositStatus = DepositStatus.DONE
         this.depositDate = depositDate
         depositCalculatedAt = calculatedAt

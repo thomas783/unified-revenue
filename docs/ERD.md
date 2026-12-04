@@ -43,7 +43,6 @@ erDiagram
         timestamptz created_at "저장 시각"
         varchar deposit_status "PENDING, DONE, FAILED"
         date deposit_date "보강 전 NULL, 취소 행은 차감 예정일"
-        int deposit_attempts
         timestamptz deposit_calculated_at
     }
 
@@ -90,7 +89,6 @@ erDiagram
 | `created_at` | `timestamptz` | N | 행을 저장한 시각. "적재 완료"(원본 커밋)의 근사값으로 지연 측정에 씁니다(S-01). |
 | `deposit_status` | `varchar(20)` | N | PENDING(기본값), DONE, FAILED(D-01) |
 | `deposit_date` | `date` | Y | 입금예정일. 취소 행에서는 차감(상계) 예정일로 해석합니다(S-08). 보강 전에는 NULL입니다. |
-| `deposit_attempts` | `int` | N | 보강 시도 횟수(기본값 0). 계산할 때마다 1씩 늘어납니다. 지금은 계산에 실패 경로가 없어 FAILED로 바꾸는 상한을 두지 않았습니다(D-01). |
 | `deposit_calculated_at` | `timestamptz` | Y | 입금예정일을 채운 시각. 주입한 `Clock`으로 기록합니다(D-09). |
 
 취소 행의 공통 필드는 취소 레코드에 들어 있는 그대로입니다(예: `transacted_at`은 취소 레코드가 준 시각). 행은 저장한 뒤 입금예정일 보강 컬럼만 바뀝니다.

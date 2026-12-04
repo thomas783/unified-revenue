@@ -44,8 +44,7 @@ class DepositDateEnricherTest(
 
     fun deposit(id: Long): Map<String, Any?> = jdbcTemplate.queryForMap(
         """
-        SELECT deposit_status, deposit_date::text AS deposit_date, deposit_attempts,
-               deposit_calculated_at IS NOT NULL AS calculated
+        SELECT deposit_status, deposit_date::text AS deposit_date, deposit_calculated_at IS NOT NULL AS calculated
         FROM revenue WHERE id = ?
         """.trimIndent(),
         id,
@@ -90,7 +89,7 @@ class DepositDateEnricherTest(
 
             then("business_date 다음 날부터 주말과 공휴일을 빼고 두 번째 영업일을 채운다") {
                 deposit(friday) shouldBe
-                    mapOf("deposit_status" to "DONE", "deposit_date" to "2026-12-01", "deposit_attempts" to 1, "calculated" to true)
+                    mapOf("deposit_status" to "DONE", "deposit_date" to "2026-12-01", "calculated" to true)
                 deposit(christmasEve)["deposit_date"] shouldBe "2026-12-29"
                 deposit(yearEnd)["deposit_date"] shouldBe "2027-01-04"
             }
@@ -111,16 +110,12 @@ class DepositDateEnricherTest(
             val processed = runConcurrently(threads = 4) {
                 generateSequence { depositDateEnricher.enrichBatch().takeIf { it > 0 } }.take(100).sum()
             }.sum()
-            val summary = jdbcTemplate.queryForMap(
-                "SELECT count(*) FILTER (WHERE deposit_status = 'DONE') AS done, max(deposit_attempts) AS max_attempts FROM revenue",
-            )
+            val done = jdbcTemplate.queryForObject<Long>("SELECT count(*) FROM revenue WHERE deposit_status = 'DONE'")
 
             then("행을 나눠 가져가 모든 행을 한 번씩만 계산한다") {
-                // 같은 행을 두 스레드가 처리하면 처리한 행 수의 합이 300을 넘는다. 엔티티는 읽은 시도 횟수에 1을 더해 쓰므로
-                // 겹쳐 처리해도 횟수가 1로 남을 수 있어, 횟수만으로는 겹친 처리를 잡지 못한다.
+                // 같은 행을 두 스레드가 처리하면 처리한 행 수의 합이 300을 넘는다.
                 processed shouldBe 300
-                summary["done"] shouldBe 300L
-                summary["max_attempts"] shouldBe 1
+                done shouldBe 300L
             }
         }
     }
