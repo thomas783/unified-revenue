@@ -55,12 +55,12 @@ class FirstSaleNotificationPayloadTest : DescribeSpec({
     describe("ChannelName") {
 
         it("알려진 source는 표시 이름으로 바꾼다") {
-            ChannelName.of("KB") shouldBe "KB국민카드"
-            ChannelName.of("NAVER_SMARTSTORE") shouldBe "네이버 스마트스토어"
+            ChannelName.displayNameOf("KB") shouldBe "KB국민카드"
+            ChannelName.displayNameOf("NAVER_SMARTSTORE") shouldBe "네이버 스마트스토어"
         }
 
         it("모르는 source는 코드를 그대로 보여 준다") {
-            ChannelName.of("NEW_CHANNEL") shouldBe "NEW_CHANNEL"
+            ChannelName.displayNameOf("NEW_CHANNEL") shouldBe "NEW_CHANNEL"
         }
 
         it("source는 revenue_type별 그룹에 속한다") {

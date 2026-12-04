@@ -45,6 +45,7 @@ sealed interface ChannelName {
 
         private val bySource: Map<String, ChannelName> = entries.associateBy { it.name }
 
-        fun of(source: String): String = bySource[source]?.displayName ?: source
+        /** source에 대응하는 표시 이름. 표에 없는 source는 받은 값을 그대로 쓴다(docs/SPEC_DECISIONS.md S-14). */
+        fun displayNameOf(source: String): String = bySource[source]?.displayName ?: source
     }
 }

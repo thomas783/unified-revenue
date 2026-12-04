@@ -29,7 +29,7 @@ data class FirstSaleNotificationPayload(
             FirstSaleNotificationPayload(
                 businessName = businessName,
                 transactedTime = record.transactedAt.atZoneSameInstant(KST).format(HH_MM),
-                channelName = ChannelName.of(record.source),
+                channelName = ChannelName.displayNameOf(record.source),
                 amount = record.amount,
             )
 
