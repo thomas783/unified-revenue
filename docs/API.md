@@ -25,20 +25,19 @@ curl -X POST http://localhost:8080/api/v1/revenues \
 
 ### 공통 필드
 
-`RevenueRecordParser`가 공통 필드 8개를 엄격하게 검증합니다. 레코드가 JSON 객체인지 먼저 보고, 그다음 아래 표의 순서대로 검사합니다. 처음 어긋난 규칙 하나가 그 레코드의 `reason`이 됩니다.
+레코드는 두 단계로 검사합니다. 먼저 형식을 봅니다. 레코드가 JSON 객체인지 보고, `CommonFieldsParser`가 공통 필드 8개를 아래 표의 순서대로 검사한 뒤 채널 필드를 검사합니다. 그다음 DB가 그대로 받지 못하는 값을 거릅니다(아래 "저장 제약"). 처음 어긋난 규칙 하나가 그 레코드의 `reason`이 됩니다.
 
 | 필드 | 규칙 |
 |---|---|
 | `business_id` | JSON 정수(64비트 범위). 문자열로 온 숫자는 받지 않습니다. |
 | `revenue_type` | `CARD`, `DELIVERY_APP`, `ONLINE_SHOPPING` 가운데 하나 |
-| `source` | 비어 있지 않은 문자열, 30자 이하 |
-| `source_txn_id` | 비어 있지 않은 문자열, 100자 이하 |
+| `source` | 비어 있지 않은 문자열 |
+| `source_txn_id` | 비어 있지 않은 문자열 |
 | `status` | `APPROVED`, `CANCELED` 가운데 하나([ERD.md](ERD.md) E-10) |
 | `amount` | JSON 정수(64비트 범위). 0과 음수도 받습니다. |
 | `transacted_at` | 오프셋이 있는 ISO-8601 시각(예: `2026-11-27T09:14:05+09:00`) |
 | `business_date` | `yyyy-MM-dd` 형식의 날짜 |
 
-- 길이는 PostgreSQL처럼 코드 포인트로 셉니다. 30자와 100자는 `revenue` 테이블의 `source varchar(30)`, `source_txn_id varchar(100)`과 같습니다.
 - 날짜와 시각은 연도가 0001~9999인 값만 받습니다. ISO-8601의 확장 연도(`+10000` 같은 값)가 PostgreSQL 범위를 넘으면 요청 전체가 실패하므로, 파서가 미리 거릅니다.
 - `revenue_type`과 `source`의 조합(예: `CARD`에 `BAEMIN`)은 검사하지 않습니다.
 
@@ -50,7 +49,12 @@ curl -X POST http://localhost:8080/api/v1/revenues \
 - `ONLINE_SHOPPING`은 `product_type` 하나를 해석합니다. 이 필드는 문자열이거나 null이거나 없어야 하고, 그 밖의 값이면 INVALID입니다.
 - `source`가 `NAVER_SMARTSTORE`이고 `product_type`이 `DELIVERY`인 레코드는 네이버 배송비 라인입니다. 저장은 하지만 첫 매출 알림 대상에서는 뺍니다([SPEC_DECISIONS.md](SPEC_DECISIONS.md) S-11).
 
-### 저장할 수 없는 문자
+### 저장 제약
+
+형식과 채널 필드를 통과한 레코드에서, DB가 거부하거나 바꿔 저장하는 값을 아래 순서대로 거릅니다. 규칙은 `StorageConstraints`에 모여 있습니다.
+
+1. `source`는 30자, `source_txn_id`는 100자 이하여야 합니다. 길이는 PostgreSQL처럼 코드 포인트로 셉니다. 두 값은 `revenue` 테이블의 `source varchar(30)`, `source_txn_id varchar(100)`과 같습니다.
+2. `card_number`를 뺀 원문에 저장할 수 없는 문자가 없어야 합니다. 자세한 기준은 아래와 같습니다.
 
 `card_number`를 뺀 원문의 필드 이름과 문자열 값에 U+0000이나 짝 없는 서로게이트가 있으면, 그 레코드는 INVALID입니다. 중첩된 객체와 배열 안의 값도 검사합니다. U+0000은 PostgreSQL의 jsonb와 text가 받지 않아 요청 전체를 실패시킵니다. 짝 없는 서로게이트는 JDBC가 `?`로 바꿔 저장하므로 원문이 달라집니다([DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) D-05의 DB 제약 사전 검사).
 
