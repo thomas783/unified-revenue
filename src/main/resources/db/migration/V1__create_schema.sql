@@ -61,7 +61,7 @@ ALTER SEQUENCE first_sale_notification_id_seq OWNED BY first_sale_notification.i
 CREATE INDEX IF NOT EXISTS ix_first_sale_unprinted
     ON first_sale_notification (id) WHERE printed_at IS NULL;
 
-COMMENT ON TABLE first_sale_notification IS '첫 매출 알림 대기 행. 매출과 같은 트랜잭션에서 만들고, 디스패처가 출력한 뒤 printed_at을 채운다.';
+COMMENT ON TABLE first_sale_notification IS '첫 매출 알림 대기 행. 매출과 같은 트랜잭션에서 만들고, 디스패처가 출력하기 직전에 같은 트랜잭션에서 printed_at을 채운다.';
 COMMENT ON COLUMN first_sale_notification.payload IS '출력할 문구의 재료(상호명, 거래 시각, 채널 표시 이름, 금액)';
 
 -- 사업장. 운영에는 이미 있는 테이블이라고 가정하고 같은 역할의 테이블을 둔다.

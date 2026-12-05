@@ -1,8 +1,72 @@
 # 아키텍처
 
-> 상태: 결정 (2026-12-04). 패키지 구조와 의존 방향, 적재·알림·보강의 세 흐름, 영속성 방식과 연결 예산을 지금 코드 기준으로 설명합니다.
+> 상태: 결정 (2026-12-04 작성, 2026-12-05 개정). 전체 구조 그림, 패키지 구조와 의존 방향, 적재·알림·보강의 세 흐름, 영속성 방식과 연결 예산을 지금 코드 기준으로 설명합니다.
 
 이 아키텍처의 중심 관심사는 두 가지입니다. 하나는 인스턴스 여러 개가 같은 일을 동시에 해도 한 번만 일어나야 하는 처리(중복 저장 방지, 첫 매출 알림 1회)를 DB 제약과 행 잠금으로 보장하는 것입니다. 다른 하나는 느린 입금예정일 계산이 첫 매출 알림을 늦추지 않도록 두 경로를 나누는 것입니다. 일반 원칙(의존 방향, 트랜잭션 규칙)은 루트 `CLAUDE.md`에 있고, 이 문서는 그 원칙을 이 프로젝트의 구체 구조로 옮긴 결과입니다. 결정 과정과 선택지는 [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md)와 [ERD.md](ERD.md)에 있습니다.
+
+## 전체 구조
+
+아래 그림은 인스턴스 하나 안에서 적재·알림·보강의 세 흐름이 어느 스레드에서 돌고 어느 테이블을 읽고 쓰는지 보여 줍니다. 운영에서는 이런 인스턴스 여러 개가 PostgreSQL 하나를 함께 씁니다. 실선은 호출과 주요 읽기·쓰기이고, 점선은 이벤트입니다. 알림 출력이 지연을 계산하려고 `revenue`의 시각을 읽는 것처럼 작은 조회는 그림에서 뺐습니다.
+
+```mermaid
+flowchart TB
+    client(["적재 API 호출자"])
+
+    subgraph request["요청 스레드(Tomcat)"]
+        controller["RevenueIngestController<br/>POST /api/v1/revenues"]
+        service["RevenueIngestService<br/>잠금 충돌이면 최대 3번 실행"]
+        parser["RevenueRecordParser<br/>공통 필드, 채널 전략, card_number 제거"]
+        subgraph ingestTx["적재 트랜잭션 하나: 동시에 최대 8개"]
+            writer["RevenueIngestWriter"]
+            enqueuer["FirstSaleNotificationEnqueuer"]
+        end
+    end
+
+    subgraph asyncPool["applicationTaskExecutor: 8개"]
+        afterCommit["커밋 직후 출력<br/>Dispatcher.onEnqueued"]
+    end
+
+    subgraph schedulerPool["taskScheduler: 2개"]
+        polling["5초 주기 조회<br/>Dispatcher.dispatchPending"]
+        depositScheduler["1초 주기 보강<br/>DepositDateScheduler"]
+    end
+
+    printer["FirstSaleNotificationPrinter<br/>행 하나에 트랜잭션 하나"]
+    enricher["DepositDateEnricher<br/>묶음 하나에 트랜잭션 하나"]
+    output["NotificationOutput<br/>콘솔 구현"]
+    console(["콘솔"])
+
+    subgraph postgres["PostgreSQL"]
+        business[("business")]
+        notification[("first_sale_notification")]
+        revenue[("revenue")]
+        holiday[("holiday")]
+    end
+
+    prometheus(["Prometheus"]) -->|"5초마다 수집"| actuator["/actuator/prometheus"]
+
+    client --> controller --> service
+    service -->|"1. 검증"| parser
+    service -->|"2. 저장"| writer
+    writer -->|"INSERT …<br/>ON CONFLICT DO NOTHING"| revenue
+    writer -.->|"ApprovalsStoredEvent<br/>트랜잭션 안에서 동기"| enqueuer
+    enqueuer -->|"상호명"| business
+    enqueuer -->|"이미 알린 사업장 조회<br/>알림 대기 행 INSERT"| notification
+    enqueuer -.->|"FirstSaleNotificationsEnqueuedEvent<br/>커밋 뒤"| afterCommit
+    afterCommit --> printer
+    polling --> printer
+    printer -->|"SKIP LOCKED 잠금<br/>printed_at 기록"| notification
+    printer --> output --> console
+    depositScheduler --> enricher
+    enricher -->|"SKIP LOCKED 잠금<br/>입금예정일 UPDATE"| revenue
+    enricher -->|"공휴일"| holiday
+```
+
+- 적재는 요청 스레드의 트랜잭션 하나로 `revenue`와 `first_sale_notification`을 함께 씁니다. 알림 대기 행은 동기 이벤트로 같은 트랜잭션에서 들어가므로, 매출 행과 함께 커밋되거나 함께 롤백됩니다.
+- 알림 출력은 커밋 직후 경로와 주기 조회 경로가 같은 `FirstSaleNotificationPrinter`를 부릅니다. 두 경로나 여러 인스턴스가 같은 행을 잡아도, 행 잠금과 `printed_at` 확인 때문에 한 번만 출력합니다.
+- 입금예정일 보강은 알림과 다른 스레드에서 `revenue`의 PENDING 행만 다룹니다. 그래서 보강이 늦어져도 알림 경로는 기다리지 않습니다.
+
+각 흐름의 단계는 [핵심 흐름](#핵심-흐름)에, 스레드 수와 DB 연결 예산은 [스레드와 연결 예산](#스레드와-연결-예산)에 있습니다.
 
 ## 패키지와 의존 방향
 
@@ -22,9 +86,10 @@ com.assignment.revenue
 │                         보강 대상을 잠그는 리포지토리(DepositTargetRepository)
 ├── notification/         첫 매출 알림
 │   ├── application/      알림 대기 행 생성(FirstSaleNotificationEnqueuer), 커밋 이벤트(FirstSaleNotificationsEnqueuedEvent),
+│   │                     후보에서 뺀 승인 수 이벤트(FirstSaleApprovalsSkippedEvent),
 │   │                     커밋 직후 출력과 주기 조회(FirstSaleNotificationDispatcher),
 │   │                     행 하나 출력(FirstSaleNotificationPrinter), 출력 포트와 콘솔 구현, 문구 재료 생성
-│   ├── domain/           문구 재료(FirstSaleNotificationPayload), 채널 표시 이름(ChannelName)
+│   ├── domain/           문구 재료(FirstSaleNotificationPayload), 채널 표시 이름(ChannelName), 후보에서 뺀 이유(FirstSaleSkipReason)
 │   └── persistence/      아웃박스 엔티티, 잠금과 출력 기록(FirstSaleNotificationRepository),
 │       │                 알림 대기 행 넣기 SQL(FirstSaleNotificationInsertRepository)
 │       └── dto/          알림 대기 행(NotificationRow)
@@ -74,8 +139,8 @@ notification ──▶ revenue ──▶ calendar
 
 - 적재 트랜잭션이 커밋되면 `@TransactionalEventListener(AFTER_COMMIT)`가 붙은 `@Async` 리스너가 이벤트의 id들을 출력합니다. 롤백되거나 재시도로 버려진 시도는 이벤트가 오지 않습니다.
 - 커밋 직후 프로세스가 멈춰 리스너가 놓친 행은 5초 주기 조회가 출력합니다. 한 주기에 500행씩 최대 20번 찾고, 다음 묶음은 앞 묶음의 마지막 id 다음부터 찾습니다. 출력에 실패해 남은 행은 같은 주기에 다시 가져오지 않고 다음 주기에 다시 시도합니다.
-- 출력은 행 하나에 트랜잭션 하나입니다. `FirstSaleNotificationPrinter`가 출력하지 않은 행을 `SKIP LOCKED`로 잠그고, `NotificationOutput`(콘솔 구현)으로 두 줄을 출력한 뒤(알림 대기 행 id를 멱등 키로 함께 넘깁니다), `printed_at`을 DB 시계(`clock_timestamp()`)로 기록합니다. 지연과 지표에 쓸 매출 값(저장·수신 시각, revenue_type)은 매출 행 전체가 아니라 JPQL 프로젝션으로 그 값만 읽습니다. 리스너, 주기 조회, 다른 인스턴스가 같은 행을 잡아도 하나만 출력합니다.
-- 출력한 직후, 커밋하기 전에 프로세스가 멈추면 그 행은 다시 출력됩니다. 콘솔 출력은 DB 트랜잭션에 참여할 수 없으므로 이 구간이 유일하게 남는 중복 구간입니다([DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) D-02).
+- 출력은 행 하나에 트랜잭션 하나입니다. `FirstSaleNotificationPrinter`가 출력하지 않은 행을 `SKIP LOCKED`로 잠그고, `printed_at`을 DB 시계(`clock_timestamp()`)로 기록한 뒤, `NotificationOutput`(콘솔 구현)으로 두 줄을 출력합니다(알림 대기 행 id를 멱등 키로 함께 넘깁니다). 기록을 출력보다 먼저 하므로, 기록이 실패하면 출력하지 않고 롤백되어 다음 주기에 다시 시도합니다. 출력이 실패하면 예외 종류와 상관없이 기록도 롤백합니다. 지연과 지표에 쓸 매출 값(저장·수신 시각, revenue_type)은 매출 행 전체가 아니라 JPQL 프로젝션으로 그 값만 읽습니다. 리스너, 주기 조회, 다른 인스턴스가 같은 행을 잡아도 하나만 출력합니다.
+- 출력한 뒤 커밋이 실패하거나 커밋하기 전에 프로세스가 멈추면 그 행은 다시 출력됩니다. 콘솔 출력은 DB 트랜잭션에 참여할 수 없으므로 이 구간이 유일하게 남는 중복 구간입니다([DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) D-02).
 
 ### 3. 입금예정일 보강
 

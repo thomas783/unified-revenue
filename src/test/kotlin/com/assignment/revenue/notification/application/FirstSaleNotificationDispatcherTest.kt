@@ -23,6 +23,7 @@ import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.queryForList
 import org.springframework.jdbc.core.queryForObject
+import java.io.IOException
 import java.time.Clock
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -199,6 +200,53 @@ class FirstSaleNotificationDispatcherTest(
                 recordingNotificationOutput.messages() shouldHaveSize 1
                 printedAt(1006).shouldNotBeNull()
                 unprintedCount() shouldBe 500L
+            }
+        }
+
+        `when`("출력 기록을 남기는 UPDATE가 실패하면") {
+            reset()
+            insertPendingWithoutEvent(1007)
+            // 출력 기록(printed_at)을 남기는 UPDATE만 실패시킨다. 연결이 끊기는 것처럼 출력 쪽이 아니라 DB 쪽 작업이 실패하는 경우다.
+            jdbcTemplate.execute(
+                """
+                CREATE OR REPLACE FUNCTION test_fail_mark_printed() RETURNS trigger AS $$
+                BEGIN RAISE EXCEPTION 'injected failure'; END
+                $$ LANGUAGE plpgsql
+                """.trimIndent(),
+            )
+            jdbcTemplate.execute(
+                "CREATE TRIGGER test_fail_mark_printed BEFORE UPDATE ON first_sale_notification FOR EACH ROW EXECUTE FUNCTION test_fail_mark_printed()",
+            )
+            try {
+                firstSaleNotificationDispatcher.dispatchPending()
+            } finally {
+                jdbcTemplate.execute("DROP TRIGGER IF EXISTS test_fail_mark_printed ON first_sale_notification")
+                jdbcTemplate.execute("DROP FUNCTION IF EXISTS test_fail_mark_printed()")
+            }
+            val printedWhileFailing = recordingNotificationOutput.messages().size
+            firstSaleNotificationDispatcher.dispatchPending()
+
+            then("기록하지 못한 행은 출력하지 않고 남겨 두었다가, 다음 주기 조회에서 한 번만 출력한다") {
+                printedWhileFailing shouldBe 0
+                recordingNotificationOutput.messages() shouldHaveSize 1
+                printedAt(1007).shouldNotBeNull()
+            }
+        }
+
+        `when`("출력이 checked 예외(IOException)를 던지면") {
+            reset()
+            insertPendingWithoutEvent(1008)
+            // Spring은 기본으로 checked 예외에서는 롤백하지 않는다. 출력 기록을 먼저 하므로, 롤백되지 않으면 출력 없이 기록만 남는다.
+            recordingNotificationOutput.failure = IOException("injected output failure")
+            firstSaleNotificationDispatcher.dispatchPending()
+            val unprintedAfterFailure = printedAt(1008) == null
+            recordingNotificationOutput.failure = null
+            firstSaleNotificationDispatcher.dispatchPending()
+
+            then("출력 기록도 롤백해 누락 없이 다음 주기 조회에서 출력한다") {
+                unprintedAfterFailure shouldBe true
+                recordingNotificationOutput.messages() shouldHaveSize 1
+                printedAt(1008).shouldNotBeNull()
             }
         }
 

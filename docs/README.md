@@ -18,7 +18,7 @@
 | 문서 | 내용 |
 |---|---|
 | [TECH_STACK.md](TECH_STACK.md) | 기술 스택과 버전 선택 근거, 실행해 확인한 항목 |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | 패키지와 의존 방향, 적재·알림·보강의 흐름, JPA와 SQL의 역할, 스레드와 연결 예산 |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | 전체 구조 그림, 패키지와 의존 방향, 적재·알림·보강의 흐름, JPA와 SQL의 역할, 스레드와 연결 예산 |
 | [API.md](API.md) | 적재 API 계약: 요청 형식, 레코드별 결과, 부분 실패, 오류 응답 |
 | [MONITORING.md](MONITORING.md) | 지표와 로그, 알림 지연을 재는 방법 |
 | [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) | 설계 쟁점(D-01~D-10)마다 선택지, 결정, 구현 메모 |
